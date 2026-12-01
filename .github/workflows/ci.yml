@@ -1,0 +1,104 @@
+# platform-svc-chat/.github/workflows/ci.yml
+name: ci
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: chat_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # El nombre debe llevar «test»: src/testing/db.ts se niega a vaciar tablas de otra base.
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/chat_test
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false   # evita que el GITHUB_TOKEN pise al token de los repos privados
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # contracts y lib-common son repos privados. Con el token de solo lectura, git
+      # reescribe las URLs de GitHub (https, ssh y scp) y npm ci puede descargarlos.
+      # PLATFORM_READ_TOKEN: token fino con "Contents: Read-only" sobre esos dos repos.
+      # La reescritura va ANTES de cualquier comando git contra esos repos.
+      - name: Acceso a los repos privados (contracts y lib-common)
+        env:
+          PLATFORM_READ_TOKEN: ${{ secrets.PLATFORM_READ_TOKEN }}
+        run: |
+          TOKEN="$(printf '%s' "$PLATFORM_READ_TOKEN" | tr -d '[:space:]')"
+          if [ -z "$TOKEN" ]; then
+            echo "::error::PLATFORM_READ_TOKEN está vacío o no existe en este repositorio"
+            exit 1
+          fi
+          git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
+          git config --global --add url."https://x-access-token:${TOKEN}@github.com/".insteadOf "ssh://git@github.com/"
+          git config --global --add url."https://x-access-token:${TOKEN}@github.com/".insteadOf "git@github.com:"
+          # Fuera del workspace, para que no intervenga la configuración local del checkout
+          cd "$RUNNER_TEMP"
+          for repo in platform-lib-contracts platform-lib-common; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${TOKEN}" "https://api.github.com/repos/juan-jose2000/${repo}")
+            echo "API ${repo} -> ${code}"
+            git ls-remote --exit-code "https://github.com/juan-jose2000/${repo}.git" HEAD > /dev/null \
+              || { echo "::error::Sin acceso a ${repo} con PLATFORM_READ_TOKEN (API: ${code})"; exit 1; }
+          done
+          echo "Acceso a contracts y lib-common: correcto"
+
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run lint
+      - run: npm run build
+      - run: npm test
+
+  docker:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false   # evita que el GITHUB_TOKEN pise al token de los repos privados
+
+      - uses: docker/setup-buildx-action@v3
+
+      # Construcción de prueba: no publica la imagen. El token entra como secreto de
+      # construcción (el mismo gh_token que usa el Compose en local).
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          push: false
+          tags: platform-svc-chat:ci
+          secrets: |
+            gh_token=${{ secrets.PLATFORM_READ_TOKEN }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
