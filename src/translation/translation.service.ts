@@ -200,10 +200,12 @@ export class TranslationService {
     if (!(e instanceof AssistantError)) throw e;
     switch (e.code) {
       case 'assistant_refused':
+        this.log.warn(`Asistente: ${e.code} (${e.message})`);
         return new UnprocessableEntityException(
           problem('translation_refused', 'No se pudo traducir este mensaje'),
         );
       case 'assistant_bad_response':
+        this.log.error(`Asistente: ${e.code} (${e.message})`);
         return new BadGatewayException(
           problem(
             'translation_failed',
