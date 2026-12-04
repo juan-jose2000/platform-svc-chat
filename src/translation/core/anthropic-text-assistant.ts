@@ -19,6 +19,9 @@ export interface AnthropicSettings {
   retryDelayMs: number;
 }
 
+/** Reintentos ante una respuesta del modelo que no se puede interpretar. */
+const BAD_RESPONSE_RETRIES = 1;
+
 const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -39,8 +42,24 @@ export class AnthropicTextAssistant extends TextAssistant {
 
   async translate(input: TranslateInput): Promise<TranslateResult> {
     const p = buildTranslatePrompt(input);
-    const raw = await this.complete(p.system, p.user);
-    return parseTranslation(raw, input.text, input.targetLanguage);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const raw = await this.complete(p.system, p.user);
+        return parseTranslation(raw, input.text, input.targetLanguage);
+      } catch (e) {
+        // Una respuesta mal formada es ocasional (el modelo no es determinista): se reintenta una vez. El rechazo del
+        // proveedor y los fallos de red no se reintentan aquí (los de red ya tienen sus propios reintentos).
+        if (
+          e instanceof AssistantError &&
+          e.code === 'assistant_bad_response' &&
+          attempt < BAD_RESPONSE_RETRIES
+        ) {
+          this.log.warn(`Respuesta no válida, se reintenta (${e.message})`);
+          continue;
+        }
+        throw e;
+      }
+    }
   }
 
   private async complete(system: string, user: string): Promise<string> {

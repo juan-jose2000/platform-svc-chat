@@ -371,6 +371,59 @@ describe('AnthropicTextAssistant', () => {
       code: 'assistant_unavailable',
     });
   });
+  it('una respuesta mal formada se reintenta una vez y luego funciona', async () => {
+    let n = 0;
+    const a = make((async () =>
+      ++n === 1
+        ? reply(200, {
+            stop_reason: 'end_turn',
+            content: [{ type: 'text', text: 'no json' }],
+          })
+        : good()) as unknown as typeof fetch);
+    expect((await a.translate(input)).translation).toBe('Hola');
+    expect(n).toBe(2);
+  });
+  it('si la respuesta mal formada se repite, falla tras 2 intentos', async () => {
+    let n = 0;
+    const a = make(
+      (async () => (
+        n++,
+        reply(200, {
+          stop_reason: 'end_turn',
+          content: [{ type: 'text', text: 'no json' }],
+        })
+      )) as unknown as typeof fetch,
+    );
+    await expect(a.translate(input)).rejects.toMatchObject({
+      code: 'assistant_bad_response',
+    });
+    expect(n).toBe(2);
+  });
+  it('un rechazo del proveedor NO se reintenta', async () => {
+    let n = 0;
+    const a = make(
+      (async () => (
+        n++,
+        reply(200, { stop_reason: 'refusal', content: [] })
+      )) as unknown as typeof fetch,
+    );
+    await expect(a.translate(input)).rejects.toMatchObject({
+      code: 'assistant_refused',
+    });
+    expect(n).toBe(1);
+  });
+  it('el motivo del error no contiene el texto de la persona', async () => {
+    const secret = 'CONTRASEÑA-SECRETA-123';
+    const a = make((async () =>
+      reply(200, {
+        stop_reason: 'end_turn',
+        content: [{ type: 'text', text: secret }],
+      })) as unknown as typeof fetch);
+    const e = await a
+      .translate({ ...input, text: secret })
+      .catch((x: unknown) => x);
+    expect(String((e as Error).message)).not.toContain(secret);
+  });
   it('refusal, max_tokens y contenido raro', async () => {
     for (const [body, code] of [
       [{ stop_reason: 'refusal', content: [] }, 'assistant_refused'],
