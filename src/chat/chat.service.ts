@@ -4,14 +4,16 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { CurrentUserData } from '@org/platform-lib-common';
 import { DataSource } from 'typeorm';
 import type { EntityManager } from 'typeorm';
-import { CHAT_CONFIG, type ChatConfig } from '../common/chat-config.js';
+import { CHAT_CONFIG, CHAT_LIMITS, type ChatConfig, type ChatLimits } from '../common/chat-config.js';
 import { TeachersClient } from '../teachers/teachers-client.js';
 import { UsersClient, type DisplayNames } from '../users/users-client.js';
+import { ChatRules } from './chat-rules.js';
 import type { ListQuery } from './chat.schemas.js';
 
 /** Máximo de caracteres del mensaje que se muestra como vista previa en la lista. */
@@ -94,13 +96,18 @@ function toMessage(row: MessageRow): MessageView {
 @Injectable()
 export class ChatService {
   private readonly log = new Logger(ChatService.name);
+  private readonly rules: ChatRules;
 
+  /** Sin `limits` no hay topes de envío (pruebas); los bloqueos entre personas siempre rigen. */
   constructor(
     @Inject(DataSource) private readonly ds: DataSource,
     @Inject(TeachersClient) private readonly teachers: TeachersClient,
     @Inject(UsersClient) private readonly users: UsersClient,
     @Inject(CHAT_CONFIG) private readonly config: ChatConfig,
-  ) {}
+    @Optional() @Inject(CHAT_LIMITS) limits?: ChatLimits,
+  ) {
+    this.rules = new ChatRules(limits ?? null);
+  }
 
   /**
    * Escribe a otra persona: usa la conversación de la pareja si ya existe o la crea con este primer mensaje.
@@ -120,9 +127,14 @@ export class ChatService {
     const roles = existingId === null ? await this.rolesForNewConversation(user, recipientId) : null;
 
     return this.ds.transaction(async (m) => {
+      // Primero el candado del remitente: los límites se cuentan con él, y dos peticiones a la vez no se los saltan.
+      await this.rules.lockSender(m, senderId);
+      await this.rules.assertNotBlocked(m, senderId, recipientId);
+      await this.rules.assertCanSend(m, senderId);
       let conversationId = existingId;
       if (conversationId === null) {
         if (roles === null) throw new Error('Faltan los roles de la conversación nueva');
+        await this.rules.assertCanOpen(m, senderId);
         conversationId = await this.createConversation(m, key, senderId, recipientId, roles);
       }
       const message = await this.insertMessage(m, conversationId, senderId, body);
@@ -134,6 +146,10 @@ export class ChatService {
     const me = userId.toLowerCase();
     return this.ds.transaction(async (m) => {
       await this.requireMember(m, conversationId, me);
+      await this.rules.lockSender(m, me);
+      const other = await this.rules.otherMember(m, conversationId, me);
+      if (other !== null) await this.rules.assertNotBlocked(m, me, other);
+      await this.rules.assertCanSend(m, me);
       return this.insertMessage(m, conversationId, me, body);
     });
   }

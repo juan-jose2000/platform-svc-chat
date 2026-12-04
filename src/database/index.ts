@@ -1,9 +1,9 @@
+import type { MigrationInterface } from 'typeorm';
 import { InitSchema1796083200000 } from './migrations/1796083200000-init-schema.js';
+import { AbuseRules1796169600000 } from './migrations/1796169600000-abuse-rules.js';
 
-/**
- * ÚNICO sitio donde se registran entidades y migraciones. Lo usan typeorm.options.ts y testing/db.ts.
- * Proyecto ESM: sin comodines de rutas, clases en listas.
- * El chat consulta con SQL directo (sin entidades), así que no hay entidades que registrar.
- */
+/** Este servicio usa SQL directo, sin entidades. */
 export const ENTITIES: never[] = [];
-export const MIGRATIONS = [InitSchema1796083200000];
+
+/** En orden. Las migraciones ya aplicadas no se editan: los cambios van en una nueva. */
+export const MIGRATIONS: (new () => MigrationInterface)[] = [InitSchema1796083200000, AbuseRules1796169600000];

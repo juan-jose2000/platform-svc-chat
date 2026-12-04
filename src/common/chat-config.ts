@@ -45,3 +45,28 @@ export function readChatConfig(env: Env = process.env): ChatConfig {
     maxMessageLength: readPositiveInt(env, 'CHAT_MAX_MESSAGE_LENGTH', DEFAULT_MAX_MESSAGE_LENGTH, HARD_MAX_MESSAGE_LENGTH),
   };
 }
+
+/** Token de inyección de los límites de envío. */
+export const CHAT_LIMITS = 'CHAT_LIMITS';
+
+export interface ChatLimits {
+  /** Mensajes por minuto de quien envía (ventana móvil de 1 minuto). */
+  messagesPerMinute: number;
+  /** Mensajes por día de quien envía (ventana móvil de 24 horas). */
+  dailyMessageLimit: number;
+  /** Conversaciones nuevas por día de quien las abre (ventana móvil de 24 horas). */
+  dailyNewConversations: number;
+}
+
+export const DEFAULT_MESSAGES_PER_MINUTE = 5;
+export const DEFAULT_DAILY_MESSAGE_LIMIT = 100;
+export const DEFAULT_DAILY_NEW_CONVERSATIONS = 10;
+
+/** Límites contra abuso desde variables de entorno. Un valor mal escrito hace fallar el arranque. */
+export function readChatLimits(env: Env = process.env): ChatLimits {
+  return {
+    messagesPerMinute: readPositiveInt(env, 'CHAT_MESSAGES_PER_MINUTE', DEFAULT_MESSAGES_PER_MINUTE, 1000),
+    dailyMessageLimit: readPositiveInt(env, 'CHAT_DAILY_MESSAGE_LIMIT', DEFAULT_DAILY_MESSAGE_LIMIT, 100_000),
+    dailyNewConversations: readPositiveInt(env, 'CHAT_DAILY_NEW_CONVERSATIONS', DEFAULT_DAILY_NEW_CONVERSATIONS, 10_000),
+  };
+}
