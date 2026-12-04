@@ -27,5 +27,5 @@ export async function createTestDataSource(): Promise<DataSource> {
 
 /** Vacía los datos entre pruebas. */
 export async function resetDb(ds: DataSource): Promise<void> {
-  await ds.query('TRUNCATE messages, conversation_members, conversations RESTART IDENTITY CASCADE');
+  await ds.query('TRUNCATE message_reports, chat_blocks, messages, conversation_members, conversations RESTART IDENTITY CASCADE');
 }
