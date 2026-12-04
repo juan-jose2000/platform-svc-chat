@@ -1,6 +1,6 @@
 # platform-svc-chat: API y configuración
 
-Chat privado **alumno ↔ profesor**. Sin necesidad de tener una clase juntos. Por ahora solo el alumno abre la
+Chat privado **alumno ↔ profesor**, con tiempo real por WebSocket. Sin necesidad de tener una clase juntos. Por ahora solo el alumno abre la
 conversación (`CHAT_TEACHER_CAN_INITIATE=false`). Puerto interno `3006`; desde fuera, por el gateway: `/api/chat/...`.
 
 Todas las rutas piden `Authorization: Bearer <token de Keycloak>` y rol `student` o `teacher`. La identidad sale
@@ -24,6 +24,51 @@ Quien no participa en una conversación recibe **404**, igual que si no existier
 - Errores propios: `cannot_message_yourself` (400), `conversation_not_found` (404), `recipient_not_available` (404,
   la otra persona no existe, no es profesor disponible o no se puede iniciar).
 - Si users no responde, la lista sale sin nombres (`otherDisplayName: null`); las demás operaciones que dependen de users fallan con 503.
+
+## Tiempo real (WebSocket)
+
+El WebSocket es **solo de lectura**: el cliente recibe eventos. Escribir, leer y marcar siguen siendo por REST, con todas
+sus reglas (límites, bloqueos, menores); así no hay un segundo camino de envío.
+
+**Conectar** (dos pasos, porque un navegador no puede poner `Authorization` en un WebSocket y un token en la URL
+acabaría en los logs):
+
+1. `POST /ws-ticket` con tu token de siempre → 200 `{ ticket, expiresInSeconds }`. El ticket vale `CHAT_WS_TICKET_TTL_SECONDS`
+   (30 por omisión) y **se usa una sola vez**.
+2. Abre `wss://<host>/api/chat/ws?ticket=<ticket>`. Sin ticket, con uno usado, vencido o inventado: 401. Otra ruta
+   (incluida `/internal`): 404. Con `CHAT_WS_ENABLED=false`: 503 (y el ticket también responde 503).
+
+```js
+const { ticket } = await (await fetch('/api/chat/ws-ticket', { method: 'POST', headers: { Authorization: `Bearer ${token}` } })).json();
+const ws = new WebSocket(`wss://${location.host}/api/chat/ws?ticket=${ticket}`);
+ws.onmessage = (e) => {
+  const ev = JSON.parse(e.data);
+  if (ev.type === 'message.new') { /* ev.conversationId, ev.message (mismo formato que GET /messages); evita duplicados por id */ }
+  if (ev.type === 'conversation.read') { /* ev.conversationId, ev.readerId, ev.readAt */ }
+};
+// Al reconectar, pide un ticket NUEVO y vuelve a pedir por REST lo que pudiste perderte (GET /conversations).
+```
+
+**Eventos que envía el servidor**
+
+| `type` | Cuándo | Campos |
+|---|---|---|
+| `ready` | Al conectar | — |
+| `message.new` | Se guardó un mensaje en una conversación tuya (también el que envías tú, para tus otras pestañas) | `conversationId`, `message` |
+| `conversation.read` | La otra persona marcó la conversación como leída | `conversationId`, `readerId`, `readAt` |
+| `pong` | Respuesta a `{"type":"ping"}` | — |
+
+No hay evento de bloqueos ni de reportes (no se revela a la otra persona). Un mensaje rechazado (bloqueo, límite, menores)
+no genera evento. Lo único que el cliente puede enviar es `{"type":"ping"}`; todo lo demás se ignora y un mensaje de más
+de 1 KiB corta la conexión (código 1009).
+
+**Conexiones**: hasta `CHAT_WS_MAX_CONNECTIONS_PER_USER` (5) a la vez por persona; al pasarse se cierra la más antigua
+(código 4001). Cada `CHAT_WS_HEARTBEAT_MS` (30 s) el servidor manda un ping de protocolo y corta la conexión que no
+responde; los navegadores contestan solos.
+
+**Limitación conocida**: las conexiones y los tickets viven en la memoria de **una sola instancia** de `chat`. Con varias
+instancias hará falta un canal compartido (Postgres `LISTEN/NOTIFY` o Redis) para que un mensaje llegue a quien esté
+conectado a otra instancia.
 
 ## Bloquear y reportar
 
@@ -93,6 +138,7 @@ El texto de las personas **nunca se registra** en los logs. Se envía al proveed
 
 | Variable | Notas |
 |---|---|
+| `CHAT_WS_ENABLED`, `CHAT_WS_TICKET_TTL_SECONDS`, `CHAT_WS_MAX_CONNECTIONS_PER_USER`, `CHAT_WS_HEARTBEAT_MS` | Tiempo real; ver arriba |
 | `CHAT_TEACHER_CAN_INITIATE` | `false` por omisión: solo el alumno abre conversaciones |
 | `CHAT_MAX_MESSAGE_LENGTH` | 2000 por omisión; tope absoluto 10000 (lo exige también la base de datos) |
 | `TEACHERS_URL`, `USERS_URL`, `*_TIMEOUT_MS` | Llamadas directas por la red interna, no por el gateway |
@@ -104,5 +150,5 @@ Un valor mal escrito en cualquiera de estas variables impide arrancar el servici
 ## Pendiente antes de producción
 
 - Revisión legal del chat abierto a menores y del envío de texto al proveedor del modelo.
-- WebSocket para tiempo real (hoy es por consulta).
+- Varias instancias de `chat`: canal compartido para el tiempo real (hoy una sola).
 - Notificaciones.
