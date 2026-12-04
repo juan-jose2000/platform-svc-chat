@@ -13,6 +13,8 @@ export class FakeTeachersClient extends TeachersClient {
   }
 
   async isAvailable(teacherId: string): Promise<boolean> {
-    return this.available === 'all' || this.available.has(teacherId.toLowerCase());
+    return (
+      this.available === 'all' || this.available.has(teacherId.toLowerCase())
+    );
   }
 }

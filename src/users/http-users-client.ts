@@ -1,13 +1,24 @@
 import { Logger } from '@nestjs/common';
 import { z } from 'zod';
-import { drain, normalizeBaseUrl, unavailable, type ServiceHttp } from '../common/service-http.js';
-import { UsersClient, type AgeStatus, type DisplayNames } from './users-client.js';
+import {
+  drain,
+  normalizeBaseUrl,
+  unavailable,
+  type ServiceHttp,
+} from '../common/service-http.js';
+import {
+  UsersClient,
+  type AgeStatus,
+  type DisplayNames,
+} from './users-client.js';
 
 /** Máximo de ids por llamada: el mismo límite que acepta users en POST /internal/profiles/display-names. */
 const NAMES_BATCH = 100;
 
 /** Forma que debe tener la respuesta de POST /internal/profiles/display-names (claves en minúsculas). */
-const namesSchema = z.object({ names: z.record(z.string(), z.string().nullable()) });
+const namesSchema = z.object({
+  names: z.record(z.string(), z.string().nullable()),
+});
 
 /** Forma que debe tener la respuesta de GET /internal/profiles/:userId/age-status. Solo el estado, nunca la fecha. */
 const ageSchema = z.object({ status: z.enum(['adult', 'minor', 'unknown']) });
@@ -38,7 +49,9 @@ export class HttpUsersClient extends UsersClient {
    * es 503: nunca se inventa una edad.
    */
   async getAgeStatus(userId: string): Promise<AgeStatus> {
-    const res = await this.http.fetch(`${this.baseUrl}/internal/profiles/${encodeURIComponent(userId.toLowerCase())}/age-status`);
+    const res = await this.http.fetch(
+      `${this.baseUrl}/internal/profiles/${encodeURIComponent(userId.toLowerCase())}/age-status`,
+    );
     if (res.status === 404) {
       await drain(res);
       return 'unknown';
@@ -47,7 +60,9 @@ export class HttpUsersClient extends UsersClient {
       await drain(res);
       this.log.error(
         `users respondió HTTP ${res.status} al pedir la edad` +
-          (res.status === 401 || res.status === 403 ? ' (revisa el rol «service» de la cuenta del chat)' : ''),
+          (res.status === 401 || res.status === 403
+            ? ' (revisa el rol «service» de la cuenta del chat)'
+            : ''),
       );
       throw unavailable();
     }
@@ -67,15 +82,20 @@ export class HttpUsersClient extends UsersClient {
   }
 
   private async batch(ids: string[]): Promise<DisplayNames> {
-    const res = await this.http.fetch(`${this.baseUrl}/internal/profiles/display-names`, {
-      method: 'POST',
-      json: { userIds: ids },
-    });
+    const res = await this.http.fetch(
+      `${this.baseUrl}/internal/profiles/display-names`,
+      {
+        method: 'POST',
+        json: { userIds: ids },
+      },
+    );
     if (!res.ok) {
       await drain(res);
       this.log.error(
         `users respondió HTTP ${res.status} al pedir nombres` +
-          (res.status === 401 || res.status === 403 ? ' (revisa el rol «service» de la cuenta del chat)' : ''),
+          (res.status === 401 || res.status === 403
+            ? ' (revisa el rol «service» de la cuenta del chat)'
+            : ''),
       );
       throw unavailable();
     }

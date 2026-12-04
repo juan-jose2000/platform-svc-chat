@@ -1,4 +1,7 @@
-import { ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 import { FakeUsersClient, UsersClient } from '../users/users-client.js';
 import type { AgeStatus } from '../users/users-client.js';
@@ -47,22 +50,41 @@ describe('ChatPolicy', () => {
     ['los dos son menores', 'minor', 'minor'],
     ['el primero es de edad desconocida', 'unknown', 'adult'],
     ['el segundo es de edad desconocida', 'adult', 'unknown'],
-  ])('con el chat cerrado a menores se rechaza si %s: 403 minors_chat_disabled', async (_name, first, second) => {
-    const policy = new ChatPolicy(new FakeUsersClient({}, { [A]: first, [B]: second }), false);
-    const err: unknown = await policy.assertAllowed(A, B).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ForbiddenException);
-    expect((err as ForbiddenException).getResponse()).toMatchObject({ code: 'minors_chat_disabled' });
-  });
+  ])(
+    'con el chat cerrado a menores se rechaza si %s: 403 minors_chat_disabled',
+    async (_name, first, second) => {
+      const policy = new ChatPolicy(
+        new FakeUsersClient({}, { [A]: first, [B]: second }),
+        false,
+      );
+      const err: unknown = await policy
+        .assertAllowed(A, B)
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ForbiddenException);
+      expect((err as ForbiddenException).getResponse()).toMatchObject({
+        code: 'minors_chat_disabled',
+      });
+    },
+  );
 
   it('el mensaje de rechazo no revela quién lo causó', async () => {
-    const policy = new ChatPolicy(new FakeUsersClient({}, { [A]: 'minor' }), false);
-    const err = (await policy.assertAllowed(A, B).catch((e: unknown) => e)) as ForbiddenException;
-    expect(JSON.stringify(err.getResponse())).not.toMatch(/menor|minor(?!s_chat)|desconocid|edad/i);
+    const policy = new ChatPolicy(
+      new FakeUsersClient({}, { [A]: 'minor' }),
+      false,
+    );
+    const err = (await policy
+      .assertAllowed(A, B)
+      .catch((e: unknown) => e)) as ForbiddenException;
+    expect(JSON.stringify(err.getResponse())).not.toMatch(
+      /menor|minor(?!s_chat)|desconocid|edad/i,
+    );
   });
 
   it('si users no responde falla cerrado: 503, nunca se adivina la edad', async () => {
     const policy = new ChatPolicy(new DownUsers(), false);
-    await expect(policy.assertAllowed(A, B)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    await expect(policy.assertAllowed(A, B)).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
   });
 
   it('si users no responde pero el chat está abierto a menores, no hace falta users', async () => {

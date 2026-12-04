@@ -34,7 +34,9 @@ export class InitSchema1796083200000 implements MigrationInterface {
         PRIMARY KEY (conversation_id, user_id),
         CONSTRAINT conversation_members_role_valid CHECK (role IN ('student', 'teacher'))
       )`);
-    await q.query('CREATE INDEX conversation_members_user_idx ON conversation_members (user_id)');
+    await q.query(
+      'CREATE INDEX conversation_members_user_idx ON conversation_members (user_id)',
+    );
 
     await q.query(`
       CREATE TABLE messages (
@@ -46,7 +48,9 @@ export class InitSchema1796083200000 implements MigrationInterface {
         CONSTRAINT messages_body_not_blank CHECK (length(btrim(body)) > 0),
         CONSTRAINT messages_body_max_length CHECK (char_length(body) <= 10000)
       )`);
-    await q.query('CREATE INDEX messages_conversation_idx ON messages (conversation_id, id DESC)');
+    await q.query(
+      'CREATE INDEX messages_conversation_idx ON messages (conversation_id, id DESC)',
+    );
   }
 
   public async down(q: QueryRunner): Promise<void> {

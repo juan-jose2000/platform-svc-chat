@@ -37,7 +37,8 @@ export class FakeUsersClient extends UsersClient {
 
   async getDisplayNames(userIds: string[]): Promise<DisplayNames> {
     const out: DisplayNames = {};
-    for (const id of userIds) out[id.toLowerCase()] = this.names[id.toLowerCase()] ?? null;
+    for (const id of userIds)
+      out[id.toLowerCase()] = this.names[id.toLowerCase()] ?? null;
     return out;
   }
 }

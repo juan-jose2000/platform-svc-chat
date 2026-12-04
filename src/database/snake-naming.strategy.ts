@@ -12,8 +12,14 @@ const snake = (s: string): string =>
  * Las propiedades de las entidades están en camelCase y las columnas de PostgreSQL en
  * snake_case. Sustituye a `typeorm-naming-strategies` (mismos nombres en los casos habituales).
  */
-export class SnakeNamingStrategy extends DefaultNamingStrategy implements NamingStrategyInterface {
-  override tableName(className: string, customName: string | undefined): string {
+export class SnakeNamingStrategy
+  extends DefaultNamingStrategy
+  implements NamingStrategyInterface
+{
+  override tableName(
+    className: string,
+    customName: string | undefined,
+  ): string {
     return customName ?? snake(className);
   }
 
@@ -22,7 +28,9 @@ export class SnakeNamingStrategy extends DefaultNamingStrategy implements Naming
     customName: string | undefined,
     embeddedPrefixes: string[],
   ): string {
-    const prefix = embeddedPrefixes.length ? `${snake(embeddedPrefixes.join('_'))}_` : '';
+    const prefix = embeddedPrefixes.length
+      ? `${snake(embeddedPrefixes.join('_'))}_`
+      : '';
     return prefix + (customName ?? snake(propertyName));
   }
 
@@ -30,7 +38,10 @@ export class SnakeNamingStrategy extends DefaultNamingStrategy implements Naming
     return snake(propertyName);
   }
 
-  override joinColumnName(relationName: string, referencedColumnName: string): string {
+  override joinColumnName(
+    relationName: string,
+    referencedColumnName: string,
+  ): string {
     return snake(`${relationName}_${referencedColumnName}`);
   }
 
@@ -40,7 +51,9 @@ export class SnakeNamingStrategy extends DefaultNamingStrategy implements Naming
     firstPropertyName: string,
     _secondPropertyName: string,
   ): string {
-    return snake(`${firstTableName}_${firstPropertyName.replace(/\./g, '_')}_${secondTableName}`);
+    return snake(
+      `${firstTableName}_${firstPropertyName.replace(/\./g, '_')}_${secondTableName}`,
+    );
   }
 
   override joinTableColumnName(

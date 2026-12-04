@@ -21,7 +21,9 @@ export class AbuseRules1796169600000 implements MigrationInterface {
         PRIMARY KEY (blocker_id, blocked_id),
         CONSTRAINT chat_blocks_not_self CHECK (blocker_id <> blocked_id)
       )`);
-    await q.query('CREATE INDEX chat_blocks_blocked_idx ON chat_blocks (blocked_id)');
+    await q.query(
+      'CREATE INDEX chat_blocks_blocked_idx ON chat_blocks (blocked_id)',
+    );
 
     await q.query(`
       CREATE TABLE message_reports (
@@ -41,10 +43,16 @@ export class AbuseRules1796169600000 implements MigrationInterface {
     await q.query(
       'CREATE UNIQUE INDEX message_reports_once_idx ON message_reports (reporter_id, conversation_id, COALESCE(message_id, 0))',
     );
-    await q.query('CREATE INDEX message_reports_status_idx ON message_reports (status, created_at DESC)');
+    await q.query(
+      'CREATE INDEX message_reports_status_idx ON message_reports (status, created_at DESC)',
+    );
 
-    await q.query('CREATE INDEX messages_sender_idx ON messages (sender_id, created_at DESC)');
-    await q.query('CREATE INDEX conversations_creator_idx ON conversations (created_by, created_at DESC)');
+    await q.query(
+      'CREATE INDEX messages_sender_idx ON messages (sender_id, created_at DESC)',
+    );
+    await q.query(
+      'CREATE INDEX conversations_creator_idx ON conversations (created_by, created_at DESC)',
+    );
   }
 
   public async down(q: QueryRunner): Promise<void> {

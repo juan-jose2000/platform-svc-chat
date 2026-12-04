@@ -14,27 +14,40 @@ function messageBody(max: number) {
     .trim()
     .min(1, 'El mensaje no puede estar vacío')
     .max(max, `El mensaje no puede pasar de ${max} caracteres`)
-    .refine((s) => !s.includes('\u0000'), 'El mensaje contiene un carácter no permitido');
+    .refine(
+      (s) => !s.includes('\u0000'),
+      'El mensaje contiene un carácter no permitido',
+    );
 }
 
 /** El tope de caracteres viene de CHAT_MAX_MESSAGE_LENGTH, por eso los esquemas se construyen con él. */
 export function buildChatSchemas(maxMessageLength: number) {
   return {
     /** POST /conversations */
-    startConversationSchema: z.object({ recipientId: uuidParam, body: messageBody(maxMessageLength) }).strict(),
+    startConversationSchema: z
+      .object({ recipientId: uuidParam, body: messageBody(maxMessageLength) })
+      .strict(),
     /** POST /conversations/:id/messages */
-    sendMessageSchema: z.object({ body: messageBody(maxMessageLength) }).strict(),
+    sendMessageSchema: z
+      .object({ body: messageBody(maxMessageLength) })
+      .strict(),
   };
 }
 
 /** GET /conversations */
 export const listConversationsQuerySchema = z
-  .object({ limit: z.coerce.number().int().min(1).max(50).default(20), before: cursor.optional() })
+  .object({
+    limit: z.coerce.number().int().min(1).max(50).default(20),
+    before: cursor.optional(),
+  })
   .strict();
 
 /** GET /conversations/:id/messages */
 export const listMessagesQuerySchema = z
-  .object({ limit: z.coerce.number().int().min(1).max(100).default(50), before: cursor.optional() })
+  .object({
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+    before: cursor.optional(),
+  })
   .strict();
 
 export interface StartConversationInput {

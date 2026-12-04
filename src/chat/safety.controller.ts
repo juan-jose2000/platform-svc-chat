@@ -1,4 +1,14 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  Post,
+  Put,
+} from '@nestjs/common';
 import { CurrentUser, Roles, ZodPipe } from '@org/platform-lib-common';
 import type { CurrentUserData } from '@org/platform-lib-common';
 import { uuidParam } from './chat.schemas.js';
@@ -22,13 +32,19 @@ export class SafetyController {
 
   @Put('blocks/:userId')
   @HttpCode(204)
-  async block(@CurrentUser() user: CurrentUserData, @Param('userId', new ZodPipe(uuidParam)) userId: string): Promise<void> {
+  async block(
+    @CurrentUser() user: CurrentUserData,
+    @Param('userId', new ZodPipe(uuidParam)) userId: string,
+  ): Promise<void> {
     await this.safety.block(user.id, userId);
   }
 
   @Delete('blocks/:userId')
   @HttpCode(204)
-  async unblock(@CurrentUser() user: CurrentUserData, @Param('userId', new ZodPipe(uuidParam)) userId: string): Promise<void> {
+  async unblock(
+    @CurrentUser() user: CurrentUserData,
+    @Param('userId', new ZodPipe(uuidParam)) userId: string,
+  ): Promise<void> {
     await this.safety.unblock(user.id, userId);
   }
 
