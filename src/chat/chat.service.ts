@@ -10,9 +10,10 @@ import {
 import type { CurrentUserData } from '@org/platform-lib-common';
 import { DataSource } from 'typeorm';
 import type { EntityManager } from 'typeorm';
-import { CHAT_CONFIG, CHAT_LIMITS, type ChatConfig, type ChatLimits } from '../common/chat-config.js';
+import { CHAT_CONFIG, CHAT_LIMITS, CHAT_MINORS_ENABLED, type ChatConfig, type ChatLimits } from '../common/chat-config.js';
 import { TeachersClient } from '../teachers/teachers-client.js';
 import { UsersClient, type DisplayNames } from '../users/users-client.js';
+import { ChatPolicy } from './chat-policy.js';
 import { ChatRules } from './chat-rules.js';
 import type { ListQuery } from './chat.schemas.js';
 
@@ -97,16 +98,22 @@ function toMessage(row: MessageRow): MessageView {
 export class ChatService {
   private readonly log = new Logger(ChatService.name);
   private readonly rules: ChatRules;
+  private readonly policy: ChatPolicy;
 
-  /** Sin `limits` no hay topes de envío (pruebas); los bloqueos entre personas siempre rigen. */
+  /**
+   * Sin `limits` no hay topes de envío (pruebas); los bloqueos entre personas siempre rigen.
+   * Sin `minorsEnabled` el chat está abierto a menores (el valor por omisión del interruptor).
+   */
   constructor(
     @Inject(DataSource) private readonly ds: DataSource,
     @Inject(TeachersClient) private readonly teachers: TeachersClient,
     @Inject(UsersClient) private readonly users: UsersClient,
     @Inject(CHAT_CONFIG) private readonly config: ChatConfig,
     @Optional() @Inject(CHAT_LIMITS) limits?: ChatLimits,
+    @Optional() @Inject(CHAT_MINORS_ENABLED) minorsEnabled?: boolean,
   ) {
     this.rules = new ChatRules(limits ?? null);
+    this.policy = new ChatPolicy(users, minorsEnabled ?? true);
   }
 
   /**
@@ -126,6 +133,9 @@ export class ChatService {
     // La consulta a teachers va ANTES de la transacción: no se mantiene una transacción abierta esperando a otro servicio.
     const roles = existingId === null ? await this.rolesForNewConversation(user, recipientId) : null;
 
+    // La consulta de edad a users va ANTES de la transacción, como la de teachers.
+    await this.policy.assertAllowed(senderId, recipientId);
+
     return this.ds.transaction(async (m) => {
       // Primero el candado del remitente: los límites se cuentan con él, y dos peticiones a la vez no se los saltan.
       await this.rules.lockSender(m, senderId);
@@ -144,6 +154,12 @@ export class ChatService {
 
   async send(userId: string, conversationId: string, body: string): Promise<MessageView> {
     const me = userId.toLowerCase();
+    if (this.policy.restrictsMinors) {
+      // Quien no participa recibe 404 antes de que se consulte nada a users.
+      await this.requireMember(this.ds.manager, conversationId, me);
+      const other = await this.rules.otherMember(this.ds.manager, conversationId, me);
+      if (other !== null) await this.policy.assertAllowed(me, other);
+    }
     return this.ds.transaction(async (m) => {
       await this.requireMember(m, conversationId, me);
       await this.rules.lockSender(m, me);
