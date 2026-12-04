@@ -20,6 +20,8 @@ import {
 import { TeachersClient } from '../teachers/teachers-client.js';
 import { UsersClient, type DisplayNames } from '../users/users-client.js';
 import { ChatPolicy } from './chat-policy.js';
+import { CHAT_EVENTS } from '../realtime/chat-events.js';
+import type { ChatEvents } from '../realtime/chat-events.js';
 import { ChatRules } from './chat-rules.js';
 import type { ListQuery } from './chat.schemas.js';
 
@@ -131,6 +133,7 @@ export class ChatService {
     @Inject(CHAT_CONFIG) private readonly config: ChatConfig,
     @Optional() @Inject(CHAT_LIMITS) limits?: ChatLimits,
     @Optional() @Inject(CHAT_MINORS_ENABLED) minorsEnabled?: boolean,
+    @Optional() @Inject(CHAT_EVENTS) private readonly events?: ChatEvents,
   ) {
     this.rules = new ChatRules(limits ?? null);
     this.policy = new ChatPolicy(users, minorsEnabled ?? true);
@@ -165,7 +168,7 @@ export class ChatService {
     // La consulta de edad a users va ANTES de la transacción, como la de teachers.
     await this.policy.assertAllowed(senderId, recipientId);
 
-    return this.ds.transaction(async (m) => {
+    const started = await this.ds.transaction(async (m) => {
       // Primero el candado del remitente: los límites se cuentan con él, y dos peticiones a la vez no se los saltan.
       await this.rules.lockSender(m, senderId);
       await this.rules.assertNotBlocked(m, senderId, recipientId);
@@ -194,6 +197,10 @@ export class ChatService {
         message,
       };
     });
+    this.notify((e) =>
+      e.messageCreated(started.message, [senderId, recipientId]),
+    );
+    return started;
   }
 
   async send(
@@ -212,14 +219,21 @@ export class ChatService {
       );
       if (other !== null) await this.policy.assertAllowed(me, other);
     }
-    return this.ds.transaction(async (m) => {
+    const { message, otherId } = await this.ds.transaction(async (m) => {
       await this.requireMember(m, conversationId, me);
       await this.rules.lockSender(m, me);
       const other = await this.rules.otherMember(m, conversationId, me);
       if (other !== null) await this.rules.assertNotBlocked(m, me, other);
       await this.rules.assertCanSend(m, me);
-      return this.insertMessage(m, conversationId, me, body);
+      return {
+        message: await this.insertMessage(m, conversationId, me, body),
+        otherId: other,
+      };
     });
+    this.notify((e) =>
+      e.messageCreated(message, otherId === null ? [me] : [me, otherId]),
+    );
+    return message;
   }
 
   /** Mensajes de una conversación, del más NUEVO al más antiguo. */
@@ -320,7 +334,32 @@ export class ChatService {
       throw new NotFoundException(
         problem('conversation_not_found', 'Conversación no encontrada'),
       );
-    return { lastReadAt: iso(row.last_read_at) };
+    const lastReadAt = iso(row.last_read_at);
+    if (this.events) {
+      const me = userId.toLowerCase();
+      const other = await this.rules.otherMember(
+        this.ds.manager,
+        conversationId,
+        me,
+      );
+      if (other !== null)
+        this.notify((e) =>
+          e.conversationRead(conversationId, me, other, lastReadAt),
+        );
+    }
+    return { lastReadAt };
+  }
+
+  /** Avisa al tiempo real DESPUÉS de guardar. Un fallo aquí nunca debe romper la petición que ya se cumplió. */
+  private notify(fn: (events: ChatEvents) => void): void {
+    if (!this.events) return;
+    try {
+      fn(this.events);
+    } catch (e) {
+      this.log.warn(
+        `No se pudo publicar el evento en tiempo real: ${(e as Error).message}`,
+      );
+    }
   }
 
   // ---------------------------------------------------------------------------------------
