@@ -59,3 +59,5 @@ npm test
 ```
 
 Las pruebas que usen base de datos necesitan `TEST_DATABASE_URL` apuntando a una base cuyo nombre lleve «test».
+
+API, límites, interruptor de menores y traducción: ver [docs/chat-api.md](docs/chat-api.md).
