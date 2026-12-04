@@ -29,10 +29,17 @@ export async function startFakeServer() {
       body += String(chunk);
     });
     req.on('end', () => {
-      requests.push({ method: req.method, url: req.url, authorization: req.headers.authorization, body });
+      requests.push({
+        method: req.method,
+        url: req.url,
+        authorization: req.headers.authorization,
+        body,
+      });
       const reply = replies.shift() ?? { status: 500, body: '{}' };
       if (reply.hang) return;
-      res.writeHead(reply.status ?? 200, { 'content-type': 'application/json' });
+      res.writeHead(reply.status ?? 200, {
+        'content-type': 'application/json',
+      });
       res.end(reply.body ?? '{}');
     });
   });

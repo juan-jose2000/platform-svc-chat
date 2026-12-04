@@ -1,6 +1,11 @@
 import { Logger } from '@nestjs/common';
 import { z } from 'zod';
-import { drain, normalizeBaseUrl, unavailable, type ServiceHttp } from '../common/service-http.js';
+import {
+  drain,
+  normalizeBaseUrl,
+  unavailable,
+  type ServiceHttp,
+} from '../common/service-http.js';
 import { TeachersClient } from './teachers-client.js';
 
 /** Forma que debe tener la respuesta de GET /internal/chat-status/:teacherId de platform-svc-teachers. */
@@ -19,12 +24,16 @@ export class HttpTeachersClient extends TeachersClient {
   }
 
   async isAvailable(teacherId: string): Promise<boolean> {
-    const res = await this.http.fetch(`${this.baseUrl}/internal/chat-status/${encodeURIComponent(teacherId)}`);
+    const res = await this.http.fetch(
+      `${this.baseUrl}/internal/chat-status/${encodeURIComponent(teacherId)}`,
+    );
     if (!res.ok) {
       await drain(res);
       this.log.error(
         `teachers respondió HTTP ${res.status}` +
-          (res.status === 401 || res.status === 403 ? ' (revisa el rol «service» de la cuenta del chat)' : ''),
+          (res.status === 401 || res.status === 403
+            ? ' (revisa el rol «service» de la cuenta del chat)'
+            : ''),
       );
       throw unavailable();
     }

@@ -20,16 +20,30 @@ function readBoolean(env: Env, name: string, fallback: boolean): boolean {
   const value = raw.trim().toLowerCase();
   if (value === 'true') return true;
   if (value === 'false') return false;
-  throw new Error(`${name} debe ser «true» o «false» (valor recibido: «${raw}»)`);
+  throw new Error(
+    `${name} debe ser «true» o «false» (valor recibido: «${raw}»)`,
+  );
 }
 
-function readPositiveInt(env: Env, name: string, fallback: number, max: number): number {
+function readPositiveInt(
+  env: Env,
+  name: string,
+  fallback: number,
+  max: number,
+): number {
   const raw = env[name];
   if (raw === undefined || raw.trim() === '') return fallback;
   const text = raw.trim();
   const value = Number(text);
-  if (!/^\d+$/.test(text) || !Number.isSafeInteger(value) || value < 1 || value > max) {
-    throw new Error(`${name} debe ser un entero entre 1 y ${max} (valor recibido: «${raw}»)`);
+  if (
+    !/^\d+$/.test(text) ||
+    !Number.isSafeInteger(value) ||
+    value < 1 ||
+    value > max
+  ) {
+    throw new Error(
+      `${name} debe ser un entero entre 1 y ${max} (valor recibido: «${raw}»)`,
+    );
   }
   return value;
 }
@@ -42,7 +56,12 @@ function readPositiveInt(env: Env, name: string, fallback: number, max: number):
 export function readChatConfig(env: Env = process.env): ChatConfig {
   return {
     teacherCanInitiate: readBoolean(env, 'CHAT_TEACHER_CAN_INITIATE', false),
-    maxMessageLength: readPositiveInt(env, 'CHAT_MAX_MESSAGE_LENGTH', DEFAULT_MAX_MESSAGE_LENGTH, HARD_MAX_MESSAGE_LENGTH),
+    maxMessageLength: readPositiveInt(
+      env,
+      'CHAT_MAX_MESSAGE_LENGTH',
+      DEFAULT_MAX_MESSAGE_LENGTH,
+      HARD_MAX_MESSAGE_LENGTH,
+    ),
   };
 }
 
@@ -65,9 +84,24 @@ export const DEFAULT_DAILY_NEW_CONVERSATIONS = 10;
 /** Límites contra abuso desde variables de entorno. Un valor mal escrito hace fallar el arranque. */
 export function readChatLimits(env: Env = process.env): ChatLimits {
   return {
-    messagesPerMinute: readPositiveInt(env, 'CHAT_MESSAGES_PER_MINUTE', DEFAULT_MESSAGES_PER_MINUTE, 1000),
-    dailyMessageLimit: readPositiveInt(env, 'CHAT_DAILY_MESSAGE_LIMIT', DEFAULT_DAILY_MESSAGE_LIMIT, 100_000),
-    dailyNewConversations: readPositiveInt(env, 'CHAT_DAILY_NEW_CONVERSATIONS', DEFAULT_DAILY_NEW_CONVERSATIONS, 10_000),
+    messagesPerMinute: readPositiveInt(
+      env,
+      'CHAT_MESSAGES_PER_MINUTE',
+      DEFAULT_MESSAGES_PER_MINUTE,
+      1000,
+    ),
+    dailyMessageLimit: readPositiveInt(
+      env,
+      'CHAT_DAILY_MESSAGE_LIMIT',
+      DEFAULT_DAILY_MESSAGE_LIMIT,
+      100_000,
+    ),
+    dailyNewConversations: readPositiveInt(
+      env,
+      'CHAT_DAILY_NEW_CONVERSATIONS',
+      DEFAULT_DAILY_NEW_CONVERSATIONS,
+      10_000,
+    ),
   };
 }
 

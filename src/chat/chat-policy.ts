@@ -22,9 +22,15 @@ export class ChatPolicy {
 
   async assertAllowed(a: string, b: string): Promise<void> {
     if (this.minorsEnabled) return;
-    const [first, second] = await Promise.all([this.users.getAgeStatus(a), this.users.getAgeStatus(b)]);
+    const [first, second] = await Promise.all([
+      this.users.getAgeStatus(a),
+      this.users.getAgeStatus(b),
+    ]);
     if (first !== 'adult' || second !== 'adult') {
-      throw new ForbiddenException({ code: 'minors_chat_disabled', message: 'El chat no está disponible por ahora en esta conversación' });
+      throw new ForbiddenException({
+        code: 'minors_chat_disabled',
+        message: 'El chat no está disponible por ahora en esta conversación',
+      });
     }
   }
 }

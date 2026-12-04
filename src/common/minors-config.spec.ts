@@ -13,7 +13,11 @@ describe('readMinorsEnabled', () => {
   });
 
   it('un valor mal escrito impide arrancar (no deja el interruptor sin efecto)', () => {
-    expect(() => readMinorsEnabled({ CHAT_MINORS_ENABLED: 'no' })).toThrow(/CHAT_MINORS_ENABLED/);
-    expect(() => readMinorsEnabled({ CHAT_MINORS_ENABLED: '0' })).toThrow(/CHAT_MINORS_ENABLED/);
+    expect(() => readMinorsEnabled({ CHAT_MINORS_ENABLED: 'no' })).toThrow(
+      /CHAT_MINORS_ENABLED/,
+    );
+    expect(() => readMinorsEnabled({ CHAT_MINORS_ENABLED: '0' })).toThrow(
+      /CHAT_MINORS_ENABLED/,
+    );
   });
 });

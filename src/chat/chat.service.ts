@@ -10,7 +10,13 @@ import {
 import type { CurrentUserData } from '@org/platform-lib-common';
 import { DataSource } from 'typeorm';
 import type { EntityManager } from 'typeorm';
-import { CHAT_CONFIG, CHAT_LIMITS, CHAT_MINORS_ENABLED, type ChatConfig, type ChatLimits } from '../common/chat-config.js';
+import {
+  CHAT_CONFIG,
+  CHAT_LIMITS,
+  CHAT_MINORS_ENABLED,
+  type ChatConfig,
+  type ChatLimits,
+} from '../common/chat-config.js';
 import { TeachersClient } from '../teachers/teachers-client.js';
 import { UsersClient, type DisplayNames } from '../users/users-client.js';
 import { ChatPolicy } from './chat-policy.js';
@@ -36,7 +42,12 @@ export interface ConversationSummary {
   /** Nombre visible de la otra persona según users; null si no tiene o si users no respondió. */
   otherDisplayName: string | null;
   unreadCount: number;
-  lastMessage: { id: string; senderId: string; body: string; createdAt: string };
+  lastMessage: {
+    id: string;
+    senderId: string;
+    body: string;
+    createdAt: string;
+  };
 }
 
 export interface Page<T> {
@@ -78,7 +89,10 @@ export function pairKey(a: string, b: string): string {
   return [a.toLowerCase(), b.toLowerCase()].sort().join(':');
 }
 
-function problem(code: string, message: string): { code: string; message: string } {
+function problem(
+  code: string,
+  message: string,
+): { code: string; message: string } {
   return { code, message };
 }
 
@@ -87,7 +101,13 @@ function iso(value: Date | string): string {
 }
 
 function toMessage(row: MessageRow): MessageView {
-  return { id: row.id, conversationId: row.conversation_id, senderId: row.sender_id, body: row.body, createdAt: iso(row.created_at) };
+  return {
+    id: row.id,
+    conversationId: row.conversation_id,
+    senderId: row.sender_id,
+    body: row.body,
+    createdAt: iso(row.created_at),
+  };
 }
 
 /**
@@ -121,17 +141,26 @@ export class ChatService {
    * Quien abre una conversación nueva solo puede dirigirse a un profesor DISPONIBLE (perfil activo en teachers).
    * La excepción, con CHAT_TEACHER_CAN_INITIATE=true, es un profesor que escribe a un alumno.
    */
-  async start(user: CurrentUserData, recipient: string, body: string): Promise<StartedConversation> {
+  async start(
+    user: CurrentUserData,
+    recipient: string,
+    body: string,
+  ): Promise<StartedConversation> {
     const senderId = user.id.toLowerCase();
     const recipientId = recipient.toLowerCase();
     if (senderId === recipientId) {
-      throw new BadRequestException(problem('cannot_message_yourself', 'No puedes escribirte a ti mismo'));
+      throw new BadRequestException(
+        problem('cannot_message_yourself', 'No puedes escribirte a ti mismo'),
+      );
     }
 
     const key = pairKey(senderId, recipientId);
     const existingId = await this.findByKey(this.ds.manager, key);
     // La consulta a teachers va ANTES de la transacción: no se mantiene una transacción abierta esperando a otro servicio.
-    const roles = existingId === null ? await this.rolesForNewConversation(user, recipientId) : null;
+    const roles =
+      existingId === null
+        ? await this.rolesForNewConversation(user, recipientId)
+        : null;
 
     // La consulta de edad a users va ANTES de la transacción, como la de teachers.
     await this.policy.assertAllowed(senderId, recipientId);
@@ -143,21 +172,44 @@ export class ChatService {
       await this.rules.assertCanSend(m, senderId);
       let conversationId = existingId;
       if (conversationId === null) {
-        if (roles === null) throw new Error('Faltan los roles de la conversación nueva');
+        if (roles === null)
+          throw new Error('Faltan los roles de la conversación nueva');
         await this.rules.assertCanOpen(m, senderId);
-        conversationId = await this.createConversation(m, key, senderId, recipientId, roles);
+        conversationId = await this.createConversation(
+          m,
+          key,
+          senderId,
+          recipientId,
+          roles,
+        );
       }
-      const message = await this.insertMessage(m, conversationId, senderId, body);
-      return { conversation: { id: conversationId, otherUserId: recipientId }, message };
+      const message = await this.insertMessage(
+        m,
+        conversationId,
+        senderId,
+        body,
+      );
+      return {
+        conversation: { id: conversationId, otherUserId: recipientId },
+        message,
+      };
     });
   }
 
-  async send(userId: string, conversationId: string, body: string): Promise<MessageView> {
+  async send(
+    userId: string,
+    conversationId: string,
+    body: string,
+  ): Promise<MessageView> {
     const me = userId.toLowerCase();
     if (this.policy.restrictsMinors) {
       // Quien no participa recibe 404 antes de que se consulte nada a users.
       await this.requireMember(this.ds.manager, conversationId, me);
-      const other = await this.rules.otherMember(this.ds.manager, conversationId, me);
+      const other = await this.rules.otherMember(
+        this.ds.manager,
+        conversationId,
+        me,
+      );
       if (other !== null) await this.policy.assertAllowed(me, other);
     }
     return this.ds.transaction(async (m) => {
@@ -171,8 +223,16 @@ export class ChatService {
   }
 
   /** Mensajes de una conversación, del más NUEVO al más antiguo. */
-  async listMessages(userId: string, conversationId: string, q: ListQuery): Promise<Page<MessageView>> {
-    await this.requireMember(this.ds.manager, conversationId, userId.toLowerCase());
+  async listMessages(
+    userId: string,
+    conversationId: string,
+    q: ListQuery,
+  ): Promise<Page<MessageView>> {
+    await this.requireMember(
+      this.ds.manager,
+      conversationId,
+      userId.toLowerCase(),
+    );
     const rows: MessageRow[] = await this.ds.query(
       `SELECT id::text AS id, conversation_id, sender_id, body, created_at
          FROM messages
@@ -183,11 +243,17 @@ export class ChatService {
     );
     const items = rows.slice(0, q.limit).map(toMessage);
     const last = items[items.length - 1];
-    return { items, nextBefore: rows.length > q.limit && last ? last.id : null };
+    return {
+      items,
+      nextBefore: rows.length > q.limit && last ? last.id : null,
+    };
   }
 
   /** Mis conversaciones, la de mensaje más reciente primero. */
-  async listConversations(userId: string, q: ListQuery): Promise<Page<ConversationSummary>> {
+  async listConversations(
+    userId: string,
+    q: ListQuery,
+  ): Promise<Page<ConversationSummary>> {
     const me = userId.toLowerCase();
     const rows: ConversationRow[] = await this.ds.query(
       `SELECT c.id AS conversation_id,
@@ -216,21 +282,30 @@ export class ChatService {
     );
     const page = rows.slice(0, q.limit);
     const names = await this.namesFor(page.map((r) => r.other_user_id));
-    const items = page.map(
-      (r): ConversationSummary => ({
-        id: r.conversation_id,
-        otherUserId: r.other_user_id,
-        otherDisplayName: names[r.other_user_id] ?? null,
-        unreadCount: r.unread_count,
-        lastMessage: { id: r.last_id, senderId: r.last_sender_id, body: r.last_body, createdAt: iso(r.last_created_at) },
-      }),
-    );
+    const items = page.map((r): ConversationSummary => ({
+      id: r.conversation_id,
+      otherUserId: r.other_user_id,
+      otherDisplayName: names[r.other_user_id] ?? null,
+      unreadCount: r.unread_count,
+      lastMessage: {
+        id: r.last_id,
+        senderId: r.last_sender_id,
+        body: r.last_body,
+        createdAt: iso(r.last_created_at),
+      },
+    }));
     const last = items[items.length - 1];
-    return { items, nextBefore: rows.length > q.limit && last ? last.lastMessage.id : null };
+    return {
+      items,
+      nextBefore: rows.length > q.limit && last ? last.lastMessage.id : null,
+    };
   }
 
   /** Marca como leída la conversación (para quien llama). */
-  async markRead(userId: string, conversationId: string): Promise<{ lastReadAt: string }> {
+  async markRead(
+    userId: string,
+    conversationId: string,
+  ): Promise<{ lastReadAt: string }> {
     // El UPDATE va dentro de un WITH para que devuelva siempre filas, sea cual sea la versión del controlador de la base de datos.
     const rows: { last_read_at: Date | string }[] = await this.ds.query(
       `WITH u AS (
@@ -241,21 +316,40 @@ export class ChatService {
       [conversationId, userId.toLowerCase()],
     );
     const row = rows[0];
-    if (!row) throw new NotFoundException(problem('conversation_not_found', 'Conversación no encontrada'));
+    if (!row)
+      throw new NotFoundException(
+        problem('conversation_not_found', 'Conversación no encontrada'),
+      );
     return { lastReadAt: iso(row.last_read_at) };
   }
 
   // ---------------------------------------------------------------------------------------
 
-  private async rolesForNewConversation(user: CurrentUserData, recipientId: string): Promise<NewConversationRoles> {
-    if (await this.teachers.isAvailable(recipientId)) return { creator: 'student', recipient: 'teacher' };
-    if (user.role === 'teacher' && this.config.teacherCanInitiate) return { creator: 'teacher', recipient: 'student' };
+  private async rolesForNewConversation(
+    user: CurrentUserData,
+    recipientId: string,
+  ): Promise<NewConversationRoles> {
+    if (await this.teachers.isAvailable(recipientId))
+      return { creator: 'student', recipient: 'teacher' };
+    if (user.role === 'teacher' && this.config.teacherCanInitiate)
+      return { creator: 'teacher', recipient: 'student' };
     // Mismo mensaje para «no existe», «no es profesor» y «no está activo»: no se revela cuál de los tres es.
-    throw new NotFoundException(problem('recipient_not_available', 'Esa persona no está disponible para recibir mensajes'));
+    throw new NotFoundException(
+      problem(
+        'recipient_not_available',
+        'Esa persona no está disponible para recibir mensajes',
+      ),
+    );
   }
 
-  private async findByKey(m: EntityManager, key: string): Promise<string | null> {
-    const rows: { id: string }[] = await m.query('SELECT id FROM conversations WHERE pair_key = $1', [key]);
+  private async findByKey(
+    m: EntityManager,
+    key: string,
+  ): Promise<string | null> {
+    const rows: { id: string }[] = await m.query(
+      'SELECT id FROM conversations WHERE pair_key = $1',
+      [key],
+    );
     return rows[0]?.id ?? null;
   }
 
@@ -277,7 +371,8 @@ export class ChatService {
     const id = created[0]?.id;
     if (id === undefined) {
       const winner = await this.findByKey(m, key);
-      if (winner === null) throw new Error('La conversación no existe tras el conflicto');
+      if (winner === null)
+        throw new Error('La conversación no existe tras el conflicto');
       return winner;
     }
     await m.query(
@@ -288,17 +383,29 @@ export class ChatService {
     return id;
   }
 
-  private async requireMember(m: EntityManager, conversationId: string, userId: string): Promise<void> {
-    const rows: unknown[] = await m.query('SELECT 1 FROM conversation_members WHERE conversation_id = $1 AND user_id = $2', [
-      conversationId,
-      userId,
-    ]);
+  private async requireMember(
+    m: EntityManager,
+    conversationId: string,
+    userId: string,
+  ): Promise<void> {
+    const rows: unknown[] = await m.query(
+      'SELECT 1 FROM conversation_members WHERE conversation_id = $1 AND user_id = $2',
+      [conversationId, userId],
+    );
     // 404 y no 403: no se revela si la conversación existe para quien no participa en ella.
-    if (rows.length === 0) throw new NotFoundException(problem('conversation_not_found', 'Conversación no encontrada'));
+    if (rows.length === 0)
+      throw new NotFoundException(
+        problem('conversation_not_found', 'Conversación no encontrada'),
+      );
   }
 
   /** Guarda el mensaje y da por leída la conversación para quien lo envía. */
-  private async insertMessage(m: EntityManager, conversationId: string, senderId: string, body: string): Promise<MessageView> {
+  private async insertMessage(
+    m: EntityManager,
+    conversationId: string,
+    senderId: string,
+    body: string,
+  ): Promise<MessageView> {
     const rows: MessageRow[] = await m.query(
       `INSERT INTO messages (conversation_id, sender_id, body, created_at)
        VALUES ($1, $2, $3, clock_timestamp())
@@ -307,10 +414,10 @@ export class ChatService {
     );
     const row = rows[0];
     if (!row) throw new Error('El mensaje no se guardó');
-    await m.query('UPDATE conversation_members SET last_read_at = clock_timestamp() WHERE conversation_id = $1 AND user_id = $2', [
-      conversationId,
-      senderId,
-    ]);
+    await m.query(
+      'UPDATE conversation_members SET last_read_at = clock_timestamp() WHERE conversation_id = $1 AND user_id = $2',
+      [conversationId, senderId],
+    );
     return toMessage(row);
   }
 
@@ -321,7 +428,9 @@ export class ChatService {
       return await this.users.getDisplayNames(ids);
     } catch (e) {
       if (!(e instanceof ServiceUnavailableException)) throw e;
-      this.log.warn('users no respondió: la lista de conversaciones sale sin nombres');
+      this.log.warn(
+        'users no respondió: la lista de conversaciones sale sin nombres',
+      );
       return {};
     }
   }
