@@ -11,10 +11,11 @@ import {
 import { ChatService } from './chat.service.js';
 import { ConversationsController } from './conversations.controller.js';
 import { SafetyController } from './safety.controller.js';
+import { RealtimeModule } from '../realtime/realtime.module.js';
 import { SafetyService } from './safety.service.js';
 
 @Module({
-  imports: [ClientsModule],
+  imports: [ClientsModule, RealtimeModule],
   controllers: [ConversationsController, SafetyController],
   providers: [
     ChatService,
