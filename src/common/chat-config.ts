@@ -70,3 +70,15 @@ export function readChatLimits(env: Env = process.env): ChatLimits {
     dailyNewConversations: readPositiveInt(env, 'CHAT_DAILY_NEW_CONVERSATIONS', DEFAULT_DAILY_NEW_CONVERSATIONS, 10_000),
   };
 }
+
+/** Token de inyección del interruptor de menores. */
+export const CHAT_MINORS_ENABLED = 'CHAT_MINORS_ENABLED';
+
+/**
+ * CHAT_MINORS_ENABLED (por omisión true). Con false, si alguna de las dos personas no es adulta (o no se sabe su
+ * edad) no se abre ni se envía nada; el historial se conserva. Un valor mal escrito impide arrancar, para que un
+ * error de escritura no deje el interruptor sin efecto.
+ */
+export function readMinorsEnabled(env: Env = process.env): boolean {
+  return readBoolean(env, 'CHAT_MINORS_ENABLED', true);
+}
