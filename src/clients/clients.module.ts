@@ -13,6 +13,11 @@ import {
 } from '../users/language-client.js';
 import { HttpUsersClient } from '../users/http-users-client.js';
 import { FakeUsersClient, UsersClient } from '../users/users-client.js';
+import { HttpNotificationsClient } from '../notifications/http-notifications-client.js';
+import {
+  NoopNotificationsClient,
+  NotificationsClient,
+} from '../notifications/notifications-client.js';
 
 type Env = Record<string, string | undefined>;
 
@@ -108,6 +113,42 @@ export function createLanguageClient(
   );
 }
 
+/**
+ * NOTIFICATIONS_CLIENT: «http» (por omisión) manda las notificaciones al servicio notifications; «off» no manda nada.
+ * Sin cuenta de servicio (USERS_CLIENT y TEACHERS_CLIENT en «fake», solo desarrollo) no se puede llamar a notifications:
+ * en desarrollo se apaga con un aviso; en producción el servicio no arranca.
+ */
+export function createNotificationsClient(
+  env: Env,
+  tokens: ServiceTokenProvider | null,
+): NotificationsClient {
+  const mode = env.NOTIFICATIONS_CLIENT ?? 'http';
+  if (mode === 'off') {
+    new Logger('ClientsModule').warn(
+      'NOTIFICATIONS_CLIENT=off: no se mandan notificaciones',
+    );
+    return new NoopNotificationsClient();
+  }
+  if (mode !== 'http')
+    throw new Error(
+      `NOTIFICATIONS_CLIENT inválido: «${mode}» (usa «http» o «off»)`,
+    );
+  if (!tokens) {
+    if (env.NODE_ENV === 'production')
+      throw new Error(
+        'Falta la cuenta de servicio para llamar a notifications',
+      );
+    new Logger('ClientsModule').warn(
+      'Sin cuenta de servicio (modo fake): no se mandan notificaciones (solo desarrollo)',
+    );
+    return new NoopNotificationsClient();
+  }
+  return new HttpNotificationsClient(
+    env.NOTIFICATIONS_URL,
+    new ServiceHttp(tokens, readTimeoutMs(env, 'NOTIFICATIONS_TIMEOUT_MS')),
+  );
+}
+
 @Module({
   providers: [
     { provide: SERVICE_TOKENS, useFactory: () => createServiceTokens() },
@@ -129,7 +170,13 @@ export function createLanguageClient(
       useFactory: (t: ServiceTokenProvider | null) =>
         createLanguageClient(process.env, t),
     },
+    {
+      provide: NotificationsClient,
+      inject: [SERVICE_TOKENS],
+      useFactory: (t: ServiceTokenProvider | null) =>
+        createNotificationsClient(process.env, t),
+    },
   ],
-  exports: [TeachersClient, UsersClient, LanguageClient],
+  exports: [TeachersClient, UsersClient, LanguageClient, NotificationsClient],
 })
 export class ClientsModule {}
