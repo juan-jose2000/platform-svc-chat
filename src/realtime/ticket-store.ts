@@ -1,60 +1,66 @@
-import { randomBytes } from 'node:crypto';
-import { ServiceUnavailableException } from '@nestjs/common';
-
-interface Ticket {
-  userId: string;
-  expiresAt: number;
-}
+import { createHash, randomBytes } from 'node:crypto';
+import { DataSource } from 'typeorm';
 
 /** Tickets pendientes por persona: pedir más descarta el más antiguo. */
-const MAX_PER_USER = 5;
+export const MAX_TICKETS_PER_USER = 5;
+/** Un ticket real mide 43 caracteres: algo mucho más largo ni se consulta. */
+const MAX_TICKET_LENGTH = 200;
 
 /**
  * Tickets de un solo uso para abrir el WebSocket. Un navegador no puede poner `Authorization` en un WebSocket, y un
- * token en la URL acabaría en los logs. El cliente pide el ticket por HTTP (con su token de siempre), y lo canjea
- * UNA vez al conectar. Viven en memoria de esta instancia, igual que las conexiones.
+ * token en la URL acabaría en los logs. El cliente pide el ticket por HTTP (con su token de siempre) y lo canjea UNA vez.
  */
-export class TicketStore {
-  private readonly tickets = new Map<string, Ticket>();
-
-  constructor(
-    private readonly ttlMs: number,
-    private readonly now: () => number = Date.now,
-    private readonly maxTotal = 10_000,
-  ) {}
-
+export abstract class TicketStore {
   /** Crea un ticket para la persona. */
-  issue(userId: string): string {
-    this.purge();
-    if (this.tickets.size >= this.maxTotal)
-      throw new ServiceUnavailableException({
-        code: 'realtime_busy',
-        message: 'Inténtalo de nuevo en unos segundos',
-      });
-    const mine = [...this.tickets].filter(([, t]) => t.userId === userId);
-    // El Map conserva el orden de inserción: el primero es el más antiguo.
-    for (let i = 0; i <= mine.length - MAX_PER_USER; i++)
-      this.tickets.delete(mine[i]![0]);
+  abstract issue(userId: string): Promise<string>;
+  /** Canjea el ticket: devuelve la persona o null (no existe, ya usado o vencido). Siempre lo consume. */
+  abstract consume(ticket: string): Promise<string | null>;
+}
+
+export const hashTicket = (ticket: string): string =>
+  createHash('sha256').update(ticket).digest('hex');
+
+/**
+ * Tickets en Postgres: los comparten TODAS las copias de `chat`. Solo se guarda el hash. El canje es un único
+ * DELETE ... RETURNING, así que dos intentos simultáneos con el mismo ticket nunca pasan los dos. Los vencimientos
+ * usan el reloj de la base de datos (el mismo para todas las copias).
+ */
+export class DbTicketStore extends TicketStore {
+  constructor(
+    private readonly ds: DataSource,
+    private readonly ttlSeconds: number,
+  ) {
+    super();
+  }
+
+  async issue(userId: string): Promise<string> {
     const ticket = randomBytes(32).toString('base64url');
-    this.tickets.set(ticket, { userId, expiresAt: this.now() + this.ttlMs });
+    await this.ds.transaction(async (m) => {
+      // Limpieza oportunista de vencidos (hay un índice por expires_at).
+      await m.query('DELETE FROM ws_tickets WHERE expires_at <= now()');
+      // Se conservan los 4 más recientes de esta persona; con el nuevo son MAX_TICKETS_PER_USER.
+      await m.query(
+        `DELETE FROM ws_tickets
+          WHERE user_id = $1
+            AND ticket_hash IN (SELECT ticket_hash FROM ws_tickets WHERE user_id = $1 ORDER BY created_at DESC OFFSET $2)`,
+        [userId, MAX_TICKETS_PER_USER - 1],
+      );
+      await m.query(
+        'INSERT INTO ws_tickets (ticket_hash, user_id, expires_at) VALUES ($1, $2, now() + make_interval(secs => $3))',
+        [hashTicket(ticket), userId, this.ttlSeconds],
+      );
+    });
     return ticket;
   }
 
-  /** Canjea el ticket: devuelve la persona o null (no existe, ya usado o vencido). Siempre lo consume. */
-  consume(ticket: string): string | null {
-    const t = this.tickets.get(ticket);
-    if (!t) return null;
-    this.tickets.delete(ticket);
-    return t.expiresAt > this.now() ? t.userId : null;
-  }
-
-  get size(): number {
-    return this.tickets.size;
-  }
-
-  private purge(): void {
-    const now = this.now();
-    for (const [k, t] of this.tickets)
-      if (t.expiresAt <= now) this.tickets.delete(k);
+  async consume(ticket: string): Promise<string | null> {
+    if (ticket === '' || ticket.length > MAX_TICKET_LENGTH) return null;
+    // El DELETE va dentro de un WITH para que devuelva siempre filas, sea cual sea la versión del controlador de la base.
+    const rows: { user_id: string }[] = await this.ds.query(
+      `WITH d AS (DELETE FROM ws_tickets WHERE ticket_hash = $1 RETURNING user_id, expires_at)
+       SELECT user_id FROM d WHERE expires_at > now()`,
+      [hashTicket(ticket)],
+    );
+    return rows[0]?.user_id ?? null;
   }
 }

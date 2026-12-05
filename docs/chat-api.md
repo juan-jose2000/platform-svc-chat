@@ -55,6 +55,7 @@ ws.onmessage = (e) => {
 |---|---|---|
 | `ready` | Al conectar | — |
 | `message.new` | Se guardó un mensaje en una conversación tuya (también el que envías tú, para tus otras pestañas) | `conversationId`, `message` |
+| `resync` | Esta copia del servicio perdió y recuperó el canal entre copias: puede que te hayas perdido avisos | (nada): vuelve a pedir `GET /conversations` |
 | `conversation.read` | La otra persona marcó la conversación como leída | `conversationId`, `readerId`, `readAt` |
 | `pong` | Respuesta a `{"type":"ping"}` | — |
 
@@ -66,71 +67,27 @@ de 1 KiB corta la conexión (código 1009).
 (código 4001). Cada `CHAT_WS_HEARTBEAT_MS` (30 s) el servidor manda un ping de protocolo y corta la conexión que no
 responde; los navegadores contestan solos.
 
-**Limitación conocida**: las conexiones y los tickets viven en la memoria de **una sola instancia** de `chat`. Con varias
-instancias hará falta un canal compartido (Postgres `LISTEN/NOTIFY` o Redis) para que un mensaje llegue a quien esté
-conectado a otra instancia.
+## Varias copias de `chat` (réplicas)
 
-## Bloquear y reportar
+Se pueden correr varias copias del servicio (`docker compose up -d --scale chat=N`). Para que funcione igual que con una:
 
-| Método y ruta | Qué hace | Respuestas |
-|---|---|---|
-| `PUT /blocks/:userId` | Bloquea a una persona (repetirlo no hace nada) | 204; 400 si eres tú |
-| `DELETE /blocks/:userId` | Quita el bloqueo | 204 |
-| `GET /blocks` | A quién bloqueaste (nunca quién te bloqueó) | 200 `{ items: [{ userId, createdAt }] }` |
-| `POST /conversations/:id/reports` `{ reason, messageId?, details? }` | Reporta un mensaje de la otra persona o la conversación | 201 `{ reported: true }` |
+- **Tickets en la base** (`ws_tickets`): solo se guarda el hash, vale una vez y caduca con el reloj de la base. Se puede
+  pedir el ticket en una copia y conectar en otra.
+- **Avisos entre copias** por Postgres `LISTEN/NOTIFY` (canal `chat_events`, solo ids, nunca texto). Quien envía avisa a
+  sus conexiones locales al instante y publica; las demás copias cargan el mensaje de la base **solo si** alguno de los
+  dos participantes está conectado a ellas. Cada copia ignora sus propios avisos.
+- **`resync`**: si una copia pierde el canal y lo recupera, manda `{"type":"resync"}` a sus conexiones. El cliente debe
+  responder volviendo a pedir sus conversaciones por REST (los mensajes nunca se pierden: están en la base; el WebSocket
+  solo es el timbre).
+- Cada respuesta HTTP trae `x-chat-instance` y el `ready` trae `instance`: sirve para saber qué copia atendió.
 
-- Con un bloqueo, **ninguna de las dos personas** puede enviar en esa conversación: 403 `messaging_not_allowed`, con el
-  mismo mensaje para ambas. El historial se conserva.
-- `reason`: `spam`, `harassment`, `inappropriate`, `minor_safety` u `other`. `details`: hasta 1000 caracteres.
-- Un reporte por persona y por mensaje: repetirlo no duplica. No puedes reportar tus propios mensajes (400
-  `cannot_report_own_message`). El reporte queda abierto para moderación y no avisa a la persona reportada.
+Variable: `CHAT_WS_CLUSTER_ENABLED` (por omisión `true`, salvo `NODE_ENV=test`). En `false` los avisos solo llegan a
+conexiones de la misma copia.
 
-## Límites contra abuso
+**Requisito**: el canal usa una conexión directa a Postgres (`DATABASE_URL`). **No** pasarla por PgBouncer en modo
+transacción: `LISTEN` no funciona ahí. Cada copia usa 1 conexión extra para escuchar.
 
-Ventanas móviles por **remitente**, contadas sobre las propias tablas. Al pasarse: **429** con `code` y `retryAfterSeconds`.
-
-| Variable | Por omisión | `code` al pasarse |
-|---|---|---|
-| `CHAT_MESSAGES_PER_MINUTE` | 5 | `rate_limited_per_minute` |
-| `CHAT_DAILY_MESSAGE_LIMIT` | 100 (24 h) | `daily_message_limit` |
-| `CHAT_DAILY_NEW_CONVERSATIONS` | 10 (24 h) | `daily_conversation_limit` |
-
-Leer no tiene límite y no cuenta. Los límites no se aplican a quien recibe.
-
-## Interruptor de menores
-
-`CHAT_MINORS_ENABLED` (por omisión `true`). Con `false`, si alguna de las dos personas no es adulta confirmada **o su
-edad se desconoce**, no se abre ni se envía nada (403 `minors_chat_disabled`, mensaje genérico). El historial se
-conserva. Si users no responde, falla cerrado (503): nunca se adivina una edad. Cambiarlo exige reiniciar el servicio.
-Solo se consulta el estado (`adult | minor | unknown`), nunca la fecha de nacimiento.
-
-## Traducir un mensaje
-
-`POST /conversations/:id/messages/:messageId/translate` (sin cuerpo)
-
-- Solo traduce **quien recibe** el mensaje. El remitente y quien no participa reciben 404.
-- Traduce al **idioma nativo de quien lo pide** (y a su escritura del chino, simplificada o tradicional), que se lee de
-  users. Una sola llamada al modelo detecta el idioma del mensaje y lo traduce, así se puede escribir en cualquier idioma.
-- Respuesta 200: `{ messageId, sourceLanguage, targetLanguage, sameLanguage, text, original }`. Si el mensaje ya está en tu
-  idioma, `sameLanguage` es `true` y `text` es el original. El cliente debe mostrar la traducción con el original a un toque.
-- Se guarda por mensaje, idioma y escritura: no se paga dos veces. Los aciertos de caché no cuentan para el tope.
-- Errores: 409 `native_language_missing` (la persona no tiene idioma en su perfil); 429 `translate_daily_limit`
-  (`CHAT_TRANSLATE_DAILY_LIMIT`, 200 por omisión, ventana de 24 h); 422 `translation_refused`; 502 `translation_failed`
-  (respuesta inválida del modelo, se reintenta una vez antes de fallar); 503 `translation_unavailable`.
-
-### Asistente (modelo)
-
-| Variable | Por omisión | Notas |
-|---|---|---|
-| `ASSISTANT_MODE` | `fake` | `fake` = sin red ni costo (`[fake:xx] texto`); `anthropic` = modelo real |
-| `ASSISTANT_ALLOW_FAKE` | — | `fake` está **prohibido con `NODE_ENV=production`** salvo que sea `true` (solo pruebas) |
-| `ASSISTANT_ENABLED` | `true` | Interruptor de emergencia: `false` → traducir responde 503 sin llamar al proveedor |
-| `ANTHROPIC_API_KEY` | — | Obligatoria con `anthropic`. **Solo en el `.env` local o en el gestor de secretos, nunca en Git** |
-| `ASSISTANT_MODEL` | `claude-haiku-5-5` | |
-| `ASSISTANT_MAX_TOKENS` | 3000 | Incluye el razonamiento del modelo: no lo bajes mucho |
-| `ASSISTANT_TIMEOUT_MS` | 15000 | |
-| `ASSISTANT_RETRIES` / `ASSISTANT_RETRY_DELAY_MS` | 1 / 300 | Reintentos ante 429, 5xx o red |
-| `ASSISTANT_EFFORT` | `low` | `low`, `medium` o `high` |
+Límite por persona (5 conexiones): se cuenta **por copia**; con N copias una persona podría tener hasta 5×N en total.
 
 El texto de las personas **nunca se registra** en los logs. Se envía al proveedor del modelo solo cuando alguien pide traducir.
 
@@ -138,7 +95,7 @@ El texto de las personas **nunca se registra** en los logs. Se envía al proveed
 
 | Variable | Notas |
 |---|---|
-| `CHAT_WS_ENABLED`, `CHAT_WS_TICKET_TTL_SECONDS`, `CHAT_WS_MAX_CONNECTIONS_PER_USER`, `CHAT_WS_HEARTBEAT_MS` | Tiempo real; ver arriba |
+| `CHAT_WS_ENABLED`, `CHAT_WS_TICKET_TTL_SECONDS`, `CHAT_WS_MAX_CONNECTIONS_PER_USER`, `CHAT_WS_HEARTBEAT_MS`, `CHAT_WS_CLUSTER_ENABLED` | Tiempo real; ver arriba |
 | `CHAT_TEACHER_CAN_INITIATE` | `false` por omisión: solo el alumno abre conversaciones |
 | `CHAT_MAX_MESSAGE_LENGTH` | 2000 por omisión; tope absoluto 10000 (lo exige también la base de datos) |
 | `TEACHERS_URL`, `USERS_URL`, `*_TIMEOUT_MS` | Llamadas directas por la red interna, no por el gateway |
@@ -150,5 +107,5 @@ Un valor mal escrito en cualquiera de estas variables impide arrancar el servici
 ## Pendiente antes de producción
 
 - Revisión legal del chat abierto a menores y del envío de texto al proveedor del modelo.
-- Varias instancias de `chat`: canal compartido para el tiempo real (hoy una sola).
+- Prueba de carga de conexiones WebSocket simultáneas con varias copias.
 - Notificaciones.

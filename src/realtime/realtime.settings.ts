@@ -9,6 +9,8 @@ export interface RealtimeSettings {
   maxConnectionsPerUser: number;
   /** Cada cuánto se verifica que las conexiones sigan vivas. */
   heartbeatMs: number;
+  /** Reparto de eventos entre varias copias de `chat` (LISTEN/NOTIFY). Con una sola copia no hace falta, pero no estorba. */
+  clusterEnabled: boolean;
 }
 
 type Env = Record<string, string | undefined>;
@@ -56,5 +58,11 @@ export function readRealtimeSettings(env: Env = process.env): RealtimeSettings {
       50,
     ),
     heartbeatMs: int(env, 'CHAT_WS_HEARTBEAT_MS', 30_000, 1000, 300_000),
+    // En las pruebas (NODE_ENV=test) arranca apagado: no abre conexiones de escucha que nadie cerraría.
+    clusterEnabled: bool(
+      env,
+      'CHAT_WS_CLUSTER_ENABLED',
+      env.NODE_ENV !== 'test',
+    ),
   };
 }
