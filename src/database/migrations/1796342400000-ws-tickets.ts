@@ -16,8 +16,12 @@ export class WsTickets1796342400000 implements MigrationInterface {
         created_at  timestamptz NOT NULL DEFAULT clock_timestamp(),
         expires_at  timestamptz NOT NULL
       )`);
-    await q.query('CREATE INDEX ws_tickets_expires_idx ON ws_tickets (expires_at)');
-    await q.query('CREATE INDEX ws_tickets_user_idx ON ws_tickets (user_id, created_at DESC)');
+    await q.query(
+      'CREATE INDEX ws_tickets_expires_idx ON ws_tickets (expires_at)',
+    );
+    await q.query(
+      'CREATE INDEX ws_tickets_user_idx ON ws_tickets (user_id, created_at DESC)',
+    );
   }
 
   public async down(q: QueryRunner): Promise<void> {
