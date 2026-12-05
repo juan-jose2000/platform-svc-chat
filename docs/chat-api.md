@@ -104,8 +104,23 @@ El texto de las personas **nunca se registra** en los logs. Se envía al proveed
 
 Un valor mal escrito en cualquiera de estas variables impide arrancar el servicio.
 
+## Notificaciones
+
+Cuando alguien recibe un mensaje, el chat avisa al servicio `notifications` (`POST /internal/notifications`, cuenta de servicio
+con rol `service`). Es **una notificación por conversación**, agrupada: `dedupeKey` `chat:<conversationId>`, `mode: "aggregate"`,
+tipo `chat.message`, con `{ conversationId, senderId }` (**nunca el texto**). Se avisa solo a quien recibe, no a quien envía.
+Cuando la persona abre la conversación (`POST /conversations/:id/read`), el chat marca esa notificación como leída
+(`POST /internal/notifications/read`).
+
+Es de «mejor esfuerzo»: se manda después de guardar el mensaje, sin esperar la respuesta; si `notifications` falla, el mensaje
+ya se envió y solo se registra el error (sin datos de la persona).
+
+| Variable | Notas |
+|---|---|
+| `NOTIFICATIONS_CLIENT` | `http` (por omisión) u `off`. Cualquier otro valor impide arrancar |
+| `NOTIFICATIONS_URL` | Obligatoria con `http`; por la red interna, no por el gateway |
+| `NOTIFICATIONS_TIMEOUT_MS` | 3000 por omisión |
 ## Pendiente antes de producción
 
 - Revisión legal del chat abierto a menores y del envío de texto al proveedor del modelo.
 - Prueba de carga de conexiones WebSocket simultáneas con varias copias.
-- Notificaciones.
