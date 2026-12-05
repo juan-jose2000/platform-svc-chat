@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { randomUUID } from 'node:crypto';
-import { CHAT_EVENTS, CHAT_INSTANCE_ID } from './chat-events.js';
+import { CHAT_INSTANCE_ID, REALTIME_CHAT_EVENTS } from './chat-events.js';
 import { ClusterEvents } from './cluster-events.js';
 import { dbMessageLoader } from './message-loader.js';
 import { PgEventTransport } from './pg-event-transport.js';
@@ -49,9 +49,9 @@ import { WsTicketController } from './ws-ticket.controller.js';
           instanceId,
         ),
     },
-    { provide: CHAT_EVENTS, useExisting: ClusterEvents },
+    { provide: REALTIME_CHAT_EVENTS, useExisting: ClusterEvents },
     RealtimeServer,
   ],
-  exports: [CHAT_EVENTS, CHAT_INSTANCE_ID, RealtimeServer],
+  exports: [REALTIME_CHAT_EVENTS, CHAT_INSTANCE_ID, RealtimeServer],
 })
 export class RealtimeModule {}

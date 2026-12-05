@@ -3,6 +3,9 @@ import type { MessageView } from '../chat/chat.service.js';
 /** Token de inyección de los eventos del chat. */
 export const CHAT_EVENTS = 'CHAT_EVENTS';
 
+/** Eventos del tiempo real (WebSocket) solos. CHAT_EVENTS los reparte, junto con las notificaciones, en ChatModule. */
+export const REALTIME_CHAT_EVENTS = 'REALTIME_CHAT_EVENTS';
+
 /** Identificador de ESTA copia (instancia) de chat: se genera al arrancar. */
 export const CHAT_INSTANCE_ID = 'CHAT_INSTANCE_ID';
 
