@@ -7,7 +7,7 @@ import type { MessageView } from '../chat/chat.service.js';
 import { RealtimeHub } from './realtime-hub.js';
 import { RealtimeServer } from './realtime.server.js';
 import type { RealtimeSettings } from './realtime.settings.js';
-import { TicketStore } from './ticket-store.js';
+import { MemoryTicketStore } from '../testing/memory-ticket-store.js';
 
 const A = '11111111-1111-4111-8111-111111111111';
 const B = '33333333-3333-4333-8333-333333333333';
@@ -51,7 +51,7 @@ async function until(cond: () => boolean, ms = 2000): Promise<void> {
 describe('RealtimeServer (WebSocket real)', () => {
   let http: Server;
   let base: string;
-  let tickets: TicketStore;
+  let tickets: MemoryTicketStore;
   let hub: RealtimeHub;
   let server: RealtimeServer;
   let settings: RealtimeSettings;
@@ -63,9 +63,10 @@ describe('RealtimeServer (WebSocket real)', () => {
       ticketTtlSeconds: 30,
       maxConnectionsPerUser: 5,
       heartbeatMs: 60_000,
+      clusterEnabled: false,
       ...overrides,
     };
-    tickets = new TicketStore(30_000);
+    tickets = new MemoryTicketStore(30_000);
     hub = new RealtimeHub(settings.maxConnectionsPerUser);
     server = new RealtimeServer(tickets, hub, settings);
     server.attach(http);
@@ -94,7 +95,7 @@ describe('RealtimeServer (WebSocket real)', () => {
 
   it('con un ticket válido conecta y recibe «ready»', async () => {
     start();
-    const c = conn(`/ws?ticket=${tickets.issue(A)}`);
+    const c = conn(`/ws?ticket=${await tickets.issue(A)}`);
     await c.opened;
     await until(() => c.messages.length > 0);
     expect(c.messages[0]).toEqual({ type: 'ready' });
@@ -103,7 +104,7 @@ describe('RealtimeServer (WebSocket real)', () => {
 
   it('el ticket sirve una sola vez: el segundo intento es 401', async () => {
     start();
-    const t = tickets.issue(A);
+    const t = await tickets.issue(A);
     await conn(`/ws?ticket=${t}`).opened;
     await expect(conn(`/ws?ticket=${t}`).opened).rejects.toThrow('401');
   });
@@ -120,34 +121,34 @@ describe('RealtimeServer (WebSocket real)', () => {
   it('un ticket vencido: 401', async () => {
     start();
     const clock = { t: 0 };
-    tickets = new TicketStore(1000, () => clock.t);
+    tickets = new MemoryTicketStore(1000, () => clock.t);
     server.onModuleDestroy();
     http.removeAllListeners('upgrade');
     server = new RealtimeServer(tickets, hub, settings);
     server.attach(http);
-    const t = tickets.issue(A);
+    const t = await tickets.issue(A);
     clock.t = 1000;
     await expect(conn(`/ws?ticket=${t}`).opened).rejects.toThrow('401');
   });
 
   it('otra ruta: 404 (y no gasta el ticket)', async () => {
     start();
-    const t = tickets.issue(A);
+    const t = await tickets.issue(A);
     await expect(conn(`/otra?ticket=${t}`).opened).rejects.toThrow('404');
     expect(tickets.size).toBe(1);
   });
 
   it('con el tiempo real apagado: 503', async () => {
     start({ enabled: false });
-    await expect(conn(`/ws?ticket=${tickets.issue(A)}`).opened).rejects.toThrow(
-      '503',
-    );
+    await expect(
+      conn(`/ws?ticket=${await tickets.issue(A)}`).opened,
+    ).rejects.toThrow('503');
   });
 
   it('un evento publicado llega solo a la persona indicada', async () => {
     start();
-    const a = conn(`/ws?ticket=${tickets.issue(A)}`);
-    const b = conn(`/ws?ticket=${tickets.issue(B)}`);
+    const a = conn(`/ws?ticket=${await tickets.issue(A)}`);
+    const b = conn(`/ws?ticket=${await tickets.issue(B)}`);
     await Promise.all([a.opened, b.opened]);
     await until(() => a.messages.length > 0 && b.messages.length > 0);
     hub.messageCreated(MSG, [A]);
@@ -163,7 +164,7 @@ describe('RealtimeServer (WebSocket real)', () => {
 
   it('responde pong a un ping y no hace caso a otra cosa', async () => {
     start();
-    const c = conn(`/ws?ticket=${tickets.issue(A)}`);
+    const c = conn(`/ws?ticket=${await tickets.issue(A)}`);
     await c.opened;
     await until(() => c.messages.length === 1);
     c.ws.send('basura');
@@ -176,7 +177,7 @@ describe('RealtimeServer (WebSocket real)', () => {
 
   it('un mensaje demasiado grande corta la conexión (1009)', async () => {
     start();
-    const c = conn(`/ws?ticket=${tickets.issue(A)}`);
+    const c = conn(`/ws?ticket=${await tickets.issue(A)}`);
     await c.opened;
     c.ws.send('x'.repeat(5000));
     expect(await c.closed).toBe(1009);
@@ -185,7 +186,7 @@ describe('RealtimeServer (WebSocket real)', () => {
 
   it('al cerrar el cliente, la conexión sale del hub', async () => {
     start();
-    const c = conn(`/ws?ticket=${tickets.issue(A)}`);
+    const c = conn(`/ws?ticket=${await tickets.issue(A)}`);
     await c.opened;
     await until(() => hub.connectionCount === 1);
     c.ws.close();
@@ -195,11 +196,11 @@ describe('RealtimeServer (WebSocket real)', () => {
 
   it('pasado el tope por persona, cierra la más antigua con 4001', async () => {
     start({ maxConnectionsPerUser: 2 });
-    const c1 = conn(`/ws?ticket=${tickets.issue(A)}`);
+    const c1 = conn(`/ws?ticket=${await tickets.issue(A)}`);
     await c1.opened;
-    const c2 = conn(`/ws?ticket=${tickets.issue(A)}`);
+    const c2 = conn(`/ws?ticket=${await tickets.issue(A)}`);
     await c2.opened;
-    const c3 = conn(`/ws?ticket=${tickets.issue(A)}`);
+    const c3 = conn(`/ws?ticket=${await tickets.issue(A)}`);
     await c3.opened;
     expect(await c1.closed).toBe(4001);
     await until(() => hub.connectionCount === 2);
@@ -208,7 +209,7 @@ describe('RealtimeServer (WebSocket real)', () => {
   it('el latido corta la conexión que no responde', async () => {
     start();
     // Un cliente que no contesta a los ping (por omisión `ws` contesta solo).
-    const c = conn(`/ws?ticket=${tickets.issue(A)}`, { autoPong: false });
+    const c = conn(`/ws?ticket=${await tickets.issue(A)}`, { autoPong: false });
     await c.opened;
     await until(() => hub.connectionCount === 1);
     hub.sweep();

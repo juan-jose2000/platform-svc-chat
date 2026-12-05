@@ -125,6 +125,25 @@ describe('RealtimeHub', () => {
     expect(() => hub.remove(A, s)).not.toThrow();
   });
 
+  it('hasAny dice si alguna de las personas está conectada aquí', () => {
+    const hub = new RealtimeHub(5);
+    hub.add(A, new FakeSocket());
+    expect(hub.hasAny([A, B])).toBe(true);
+    expect(hub.hasAny([B, C])).toBe(false);
+    expect(hub.hasAny([])).toBe(false);
+  });
+
+  it('broadcast llega a todas las conexiones de todas las personas', () => {
+    const hub = new RealtimeHub(5);
+    const a = new FakeSocket();
+    const b = new FakeSocket();
+    hub.add(A, a);
+    hub.add(B, b);
+    hub.broadcast({ type: 'resync' });
+    expect(JSON.parse(a.sent[0]!)).toEqual({ type: 'resync' });
+    expect(JSON.parse(b.sent[0]!)).toEqual({ type: 'resync' });
+  });
+
   describe('latido', () => {
     it('a la conexión viva le manda un ping y la marca pendiente', () => {
       const hub = new RealtimeHub(5);

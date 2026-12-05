@@ -25,10 +25,9 @@ export class WsTicketController {
 
   @Post('ws-ticket')
   @HttpCode(200)
-  issue(@CurrentUser() user: CurrentUserData): {
-    ticket: string;
-    expiresInSeconds: number;
-  } {
+  async issue(
+    @CurrentUser() user: CurrentUserData,
+  ): Promise<{ ticket: string; expiresInSeconds: number }> {
     if (!this.settings.enabled) {
       throw new ServiceUnavailableException({
         code: 'realtime_disabled',
@@ -36,7 +35,7 @@ export class WsTicketController {
       });
     }
     return {
-      ticket: this.tickets.issue(user.id.toLowerCase()),
+      ticket: await this.tickets.issue(user.id.toLowerCase()),
       expiresInSeconds: this.settings.ticketTtlSeconds,
     };
   }

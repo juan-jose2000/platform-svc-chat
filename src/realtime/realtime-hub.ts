@@ -18,7 +18,9 @@ export type RealtimeEvent =
       conversationId: string;
       readerId: string;
       readAt: string;
-    };
+    }
+  /** Esta instancia perdió el canal entre instancias un rato: el cliente debe volver a pedir por REST lo que se pudo perder. */
+  | { type: 'resync' };
 
 /** Conexiones abiertas por persona y reparto de eventos. Solo vive en memoria de esta instancia. */
 export class RealtimeHub implements ChatEvents {
@@ -52,6 +54,18 @@ export class RealtimeHub implements ChatEvents {
     let n = 0;
     for (const set of this.byUser.values()) n += set.size;
     return n;
+  }
+
+  /** ¿Hay conexiones abiertas aquí de alguna de estas personas? */
+  hasAny(userIds: string[]): boolean {
+    return userIds.some((id) => (this.byUser.get(id)?.size ?? 0) > 0);
+  }
+
+  /** Un evento a TODAS las conexiones de esta instancia. */
+  broadcast(event: RealtimeEvent): void {
+    const data = JSON.stringify(event);
+    for (const set of this.byUser.values())
+      for (const s of set) this.safe(() => s.send(data));
   }
 
   messageCreated(message: MessageView, memberIds: string[]): void {

@@ -1,5 +1,10 @@
 import { Module } from '@nestjs/common';
-import { CHAT_EVENTS } from './chat-events.js';
+import { DataSource } from 'typeorm';
+import { randomUUID } from 'node:crypto';
+import { CHAT_EVENTS, CHAT_INSTANCE_ID } from './chat-events.js';
+import { ClusterEvents } from './cluster-events.js';
+import { dbMessageLoader } from './message-loader.js';
+import { PgEventTransport } from './pg-event-transport.js';
 import { RealtimeHub } from './realtime-hub.js';
 import {
   REALTIME_SETTINGS,
@@ -7,18 +12,20 @@ import {
 } from './realtime.settings.js';
 import type { RealtimeSettings } from './realtime.settings.js';
 import { RealtimeServer } from './realtime.server.js';
-import { TicketStore } from './ticket-store.js';
+import { DbTicketStore, TicketStore } from './ticket-store.js';
 import { WsTicketController } from './ws-ticket.controller.js';
 
 @Module({
   controllers: [WsTicketController],
   providers: [
     { provide: REALTIME_SETTINGS, useFactory: () => readRealtimeSettings() },
+    { provide: CHAT_INSTANCE_ID, useFactory: () => randomUUID() },
+    // Tickets en la base de datos: sirven en cualquier copia de `chat`.
     {
       provide: TicketStore,
-      inject: [REALTIME_SETTINGS],
-      useFactory: (s: RealtimeSettings) =>
-        new TicketStore(s.ticketTtlSeconds * 1000),
+      inject: [DataSource, REALTIME_SETTINGS],
+      useFactory: (ds: DataSource, s: RealtimeSettings) =>
+        new DbTicketStore(ds, s.ticketTtlSeconds),
     },
     {
       provide: RealtimeHub,
@@ -26,9 +33,25 @@ import { WsTicketController } from './ws-ticket.controller.js';
       useFactory: (s: RealtimeSettings) =>
         new RealtimeHub(s.maxConnectionsPerUser),
     },
-    { provide: CHAT_EVENTS, useExisting: RealtimeHub },
+    {
+      provide: ClusterEvents,
+      inject: [RealtimeHub, DataSource, REALTIME_SETTINGS, CHAT_INSTANCE_ID],
+      useFactory: (
+        hub: RealtimeHub,
+        ds: DataSource,
+        s: RealtimeSettings,
+        instanceId: string,
+      ) =>
+        new ClusterEvents(
+          hub,
+          s.clusterEnabled ? new PgEventTransport(ds) : null,
+          dbMessageLoader(ds),
+          instanceId,
+        ),
+    },
+    { provide: CHAT_EVENTS, useExisting: ClusterEvents },
     RealtimeServer,
   ],
-  exports: [CHAT_EVENTS, RealtimeServer],
+  exports: [CHAT_EVENTS, CHAT_INSTANCE_ID, RealtimeServer],
 })
 export class RealtimeModule {}

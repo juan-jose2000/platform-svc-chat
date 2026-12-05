@@ -1,9 +1,10 @@
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { OnModuleDestroy } from '@nestjs/common';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { RawData } from 'ws';
+import { CHAT_INSTANCE_ID } from './chat-events.js';
 import { RealtimeHub } from './realtime-hub.js';
 import type { HubSocket } from './realtime-hub.js';
 import { REALTIME_SETTINGS } from './realtime.settings.js';
@@ -40,11 +41,15 @@ export class RealtimeServer implements OnModuleDestroy {
     @Inject(TicketStore) private readonly tickets: TicketStore,
     @Inject(RealtimeHub) private readonly hub: RealtimeHub,
     @Inject(REALTIME_SETTINGS) private readonly settings: RealtimeSettings,
+    @Optional() @Inject(CHAT_INSTANCE_ID) private readonly instanceId?: string,
   ) {}
 
   attach(server: Server): void {
-    server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) =>
-      this.handleUpgrade(req, socket, head),
+    server.on(
+      'upgrade',
+      (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+        void this.handleUpgrade(req, socket, head);
+      },
     );
     this.timer = setInterval(() => this.hub.sweep(), this.settings.heartbeatMs);
     this.timer.unref();
@@ -56,11 +61,11 @@ export class RealtimeServer implements OnModuleDestroy {
     this.wss.close();
   }
 
-  private handleUpgrade(
+  private async handleUpgrade(
     req: IncomingMessage,
     socket: Duplex,
     head: Buffer,
-  ): void {
+  ): Promise<void> {
     socket.on('error', () => socket.destroy());
     let url: URL;
     try {
@@ -72,8 +77,15 @@ export class RealtimeServer implements OnModuleDestroy {
     if (!this.settings.enabled)
       return reject(socket, 503, 'Service Unavailable');
     // El ticket se canjea SIEMPRE (aunque algo falle después): es de un solo uso.
-    const userId = this.tickets.consume(url.searchParams.get('ticket') ?? '');
+    let userId: string | null;
+    try {
+      userId = await this.tickets.consume(url.searchParams.get('ticket') ?? '');
+    } catch (e) {
+      this.log.error(`No se pudo canjear el ticket: ${(e as Error).message}`);
+      return reject(socket, 503, 'Service Unavailable');
+    }
     if (userId === null) return reject(socket, 401, 'Unauthorized');
+    if (socket.destroyed) return; // el cliente se fue mientras se canjeaba
     this.wss.handleUpgrade(req, socket, head, (ws) =>
       this.onConnection(ws, userId),
     );
@@ -102,7 +114,14 @@ export class RealtimeServer implements OnModuleDestroy {
       this.log.warn(`Error en una conexión: ${e.message}`);
       ws.terminate();
     });
-    conn.send('{"type":"ready"}');
+    // Con el id (corto) de esta copia: permite ver a cuál se conectó cada cliente cuando hay varias.
+    conn.send(
+      JSON.stringify(
+        this.instanceId === undefined
+          ? { type: 'ready' }
+          : { type: 'ready', instance: this.instanceId.slice(0, 8) },
+      ),
+    );
   }
 
   private isPing(raw: RawData): boolean {
