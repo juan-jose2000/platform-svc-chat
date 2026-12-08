@@ -115,11 +115,21 @@ Cuando la persona abre la conversación (`POST /conversations/:id/read`), el cha
 Es de «mejor esfuerzo»: se manda después de guardar el mensaje, sin esperar la respuesta; si `notifications` falla, el mensaje
 ya se envió y solo se registra el error (sin datos de la persona).
 
+Si `notifications` está lento o caído, el chat se protege sin esperar nunca: como mucho `NOTIFICATIONS_MAX_IN_FLIGHT`
+envíos a la vez y `NOTIFICATIONS_QUEUE_MAX` esperando (al llenarse se descarta el aviso más viejo), y un cortacircuitos
+que tras `NOTIFICATIONS_BREAKER_FAILURES` fallos seguidos deja de intentar durante `NOTIFICATIONS_BREAKER_COOLDOWN_MS`.
+No se reintenta: un aviso agrupado («3 mensajes nuevos») no es seguro de repetir, porque inflaría el contador. Se registra
+un resumen (solo cifras) como máximo una vez por minuto, cuando hubo fallos o descartes.
+
 | Variable | Notas |
 |---|---|
 | `NOTIFICATIONS_CLIENT` | `http` (por omisión) u `off`. Cualquier otro valor impide arrancar |
 | `NOTIFICATIONS_URL` | Obligatoria con `http`; por la red interna, no por el gateway |
 | `NOTIFICATIONS_TIMEOUT_MS` | 3000 por omisión |
+| `NOTIFICATIONS_MAX_IN_FLIGHT` | 20 por omisión. Envíos simultáneos como máximo |
+| `NOTIFICATIONS_QUEUE_MAX` | 200 por omisión. Avisos esperando turno; al llenarse se descarta el más viejo |
+| `NOTIFICATIONS_BREAKER_FAILURES` | 5 por omisión. Fallos seguidos que abren el cortacircuitos |
+| `NOTIFICATIONS_BREAKER_COOLDOWN_MS` | 30000 por omisión. Duración del cortacircuitos abierto |
 ## Pendiente antes de producción
 
 - Revisión legal del chat abierto a menores y del envío de texto al proveedor del modelo.

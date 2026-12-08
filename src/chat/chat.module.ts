@@ -18,6 +18,7 @@ import type { ChatEvents } from '../realtime/chat-events.js';
 import { FanOutChatEvents } from '../notifications/fan-out-events.js';
 import { NotificationsClient } from '../notifications/notifications-client.js';
 import { NotificationsPublisher } from '../notifications/notifications-publisher.js';
+import { BoundedNotificationsClient } from '../notifications/bounded-notifications-client.js';
 
 @Module({
   imports: [ClientsModule, RealtimeModule],
@@ -35,7 +36,7 @@ import { NotificationsPublisher } from '../notifications/notifications-publisher
       useFactory: (realtime: ChatEvents, notifications: NotificationsClient) =>
         new FanOutChatEvents([
           realtime,
-          new NotificationsPublisher(notifications),
+          new NotificationsPublisher(new BoundedNotificationsClient(notifications)),
         ]),
     },
   ],
