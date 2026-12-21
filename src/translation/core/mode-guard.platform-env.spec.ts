@@ -1,30 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { assertAssistantModeSafe } from '../translation/core/mode-guard.js';
-import { platformEnvFromEnv } from './platform-env.js';
+import { assertAssistantModeSafe } from './mode-guard.js';
 
-describe('platformEnvFromEnv', () => {
-  it('es obligatoria con NODE_ENV=production', () => {
-    expect(() => platformEnvFromEnv({ NODE_ENV: 'production' })).toThrow(
-      /PLATFORM_ENV es obligatoria/,
-    );
-  });
-
-  it('fuera de producción vale local si no se define', () => {
-    expect(platformEnvFromEnv({})).toBe('local');
-    expect(platformEnvFromEnv({ NODE_ENV: 'development' })).toBe('local');
-  });
-
-  it('acepta local, staging y production y rechaza otros valores', () => {
-    expect(platformEnvFromEnv({ PLATFORM_ENV: ' Staging ' })).toBe('staging');
-    expect(platformEnvFromEnv({ PLATFORM_ENV: 'production' })).toBe(
-      'production',
-    );
-    expect(() => platformEnvFromEnv({ PLATFORM_ENV: 'prod' })).toThrow(
-      /local, staging o production/,
-    );
-  });
-});
-
+// platformEnvFromEnv viene de platform-lib-common, que ya tiene sus pruebas; aquí solo la guardia del asistente.
 describe('asistente fake de chat según PLATFORM_ENV', () => {
   const allowed = {
     NODE_ENV: 'production',
