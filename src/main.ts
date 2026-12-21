@@ -1,7 +1,7 @@
 import './load-env.js'; // PRIMERO: carga .env antes de que los demás módulos lean process.env
 import { NestFactory } from '@nestjs/core';
+import { platformEnvFromEnv } from '@org/platform-lib-common';
 import { AppModule } from './app.module.js';
-import { platformEnvFromEnv } from './common/platform-env.js';
 import { CHAT_INSTANCE_ID } from './realtime/chat-events.js';
 import { RealtimeServer } from './realtime/realtime.server.js';
 

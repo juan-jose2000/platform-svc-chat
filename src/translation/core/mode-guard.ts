@@ -1,4 +1,4 @@
-import { platformEnvFromEnv } from '../../common/platform-env.js';
+import { platformEnvFromEnv } from '@org/platform-lib-common';
 import { isAssistantEnabled } from './enabled.js';
 
 /**
