@@ -25,7 +25,7 @@
     "@nestjs/core": "^12.0.1",
     "@nestjs/platform-express": "^12.0.1",
     "@nestjs/typeorm": "^12.0.2",
-    "@org/platform-lib-common": "github:juan-jose2000/platform-lib-common#v0.2.2",
+    "@org/platform-lib-common": "github:juan-jose2000/platform-lib-common#v0.3.0",
     "@org/platform-lib-contracts": "github:juan-jose2000/platform-lib-contracts#v0.4.0",
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
@@ -53,7 +53,7 @@
     "vitest": "^4.1.2"
   },
   "allowScripts": {
-    "github:juan-jose2000/platform-lib-common#5fff80f77ca48ad34111e874df7259d6a248057a": true,
+    "github:juan-jose2000/platform-lib-common#d733eecb0481410b1500f886c3675629a3d9034a": true,
     "github:juan-jose2000/platform-lib-contracts#35119183085aa3a02309fd60022daa77e92db7ac": true
   }
 }

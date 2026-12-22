@@ -262,6 +262,7 @@ describe('createTextAssistant / guardas', () => {
     expect(() =>
       assertAssistantModeSafe({
         NODE_ENV: 'production',
+        PLATFORM_ENV: 'local',
         ASSISTANT_MODE: 'fake',
         ASSISTANT_ALLOW_FAKE: 'true',
       }),
