@@ -1,5 +1,9 @@
 import { Logger, Module } from '@nestjs/common';
-import { ServiceTokenProvider } from '@org/platform-lib-common';
+import {
+  assertLocalOnly,
+  platformEnvFromEnv,
+  ServiceTokenProvider,
+} from '@org/platform-lib-common';
 import { ServiceHttp, readTimeoutMs } from '../common/service-http.js';
 import { HttpTeachersClient } from '../teachers/http-teachers-client.js';
 import {
@@ -27,13 +31,14 @@ export const SERVICE_TOKENS = 'SERVICE_TOKENS';
 /**
  * USERS_CLIENT y TEACHERS_CLIENT:
  *   «http» (por omisión) -> cliente real, con la cuenta de servicio del chat
- *   «fake»              -> datos de mentira. Solo desarrollo; PROHIBIDO con NODE_ENV=production.
+ *   «fake»              -> datos de mentira. Solo con PLATFORM_ENV=local y sin NODE_ENV=production.
  */
 function clientMode(env: Env, name: string): 'http' | 'fake' {
   const mode = env[name] ?? 'http';
   if (mode === 'fake') {
     if (env.NODE_ENV === 'production')
       throw new Error(`${name}=fake está prohibido con NODE_ENV=production`);
+    assertLocalOnly(`${name}=fake`, env);
     return 'fake';
   }
   if (mode !== 'http')
@@ -114,9 +119,9 @@ export function createLanguageClient(
 }
 
 /**
- * NOTIFICATIONS_CLIENT: «http» (por omisión) manda las notificaciones al servicio notifications; «off» no manda nada.
- * Sin cuenta de servicio (USERS_CLIENT y TEACHERS_CLIENT en «fake», solo desarrollo) no se puede llamar a notifications:
- * en desarrollo se apaga con un aviso; en producción el servicio no arranca.
+ * NOTIFICATIONS_CLIENT: «http» (por omisión) manda las notificaciones al servicio notifications; «off» no manda nada
+ * (solo con PLATFORM_ENV=local). Sin cuenta de servicio (USERS_CLIENT y TEACHERS_CLIENT en «fake», solo local) no se
+ * puede llamar a notifications: en local se apaga con un aviso; fuera de local o con NODE_ENV=production no arranca.
  */
 export function createNotificationsClient(
   env: Env,
@@ -124,6 +129,7 @@ export function createNotificationsClient(
 ): NotificationsClient {
   const mode = env.NOTIFICATIONS_CLIENT ?? 'http';
   if (mode === 'off') {
+    assertLocalOnly('NOTIFICATIONS_CLIENT=off', env);
     new Logger('ClientsModule').warn(
       'NOTIFICATIONS_CLIENT=off: no se mandan notificaciones',
     );
@@ -134,7 +140,7 @@ export function createNotificationsClient(
       `NOTIFICATIONS_CLIENT inválido: «${mode}» (usa «http» o «off»)`,
     );
   if (!tokens) {
-    if (env.NODE_ENV === 'production')
+    if (env.NODE_ENV === 'production' || platformEnvFromEnv(env) !== 'local')
       throw new Error(
         'Falta la cuenta de servicio para llamar a notifications',
       );
