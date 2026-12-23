@@ -24,6 +24,10 @@ Quien no participa en una conversación recibe **404**, igual que si no existier
 - Errores propios: `cannot_message_yourself` (400), `conversation_not_found` (404), `recipient_not_available` (404,
   la otra persona no existe, no es profesor disponible o no se puede iniciar).
 - Si users no responde, la lista sale sin nombres (`otherDisplayName: null`); las demás operaciones que dependen de users fallan con 503.
+- Si la otra persona es profesor, `otherDisplayName` es su nombre **público** de teachers (el del listado y la reserva;
+  `POST /internal/profiles/display-names`). Si teachers falla o no tiene nombre, sale el de users: la lista nunca falla por
+  teachers. Los alumnos siempre salen de users. Los tipos de esa ruta son locales (zod), no de contracts, hasta que se
+  alineen las versiones.
 
 ## Tiempo real (WebSocket)
 

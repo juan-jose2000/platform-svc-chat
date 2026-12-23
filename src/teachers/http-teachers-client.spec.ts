@@ -124,3 +124,76 @@ describe('HttpTeachersClient.isAvailable', () => {
     ).toThrow('TEACHERS_URL');
   });
 });
+
+describe('HttpTeachersClient.getDisplayNames (nombres públicos)', () => {
+  const OTHER = '33333333-3333-4333-8333-333333333333';
+
+  it('pide los nombres por POST con el token de servicio y devuelve todos los ids (null si no hay)', async () => {
+    srv.replies.push({
+      body: JSON.stringify({
+        names: { [TEACHER]: 'Laura Pérez', [OTHER]: null },
+      }),
+    });
+    await expect(make().getDisplayNames([TEACHER, OTHER])).resolves.toEqual({
+      [TEACHER]: 'Laura Pérez',
+      [OTHER]: null,
+    });
+    expect(srv.requests[0]?.method).toBe('POST');
+    expect(srv.requests[0]?.url).toBe('/internal/profiles/display-names');
+    expect(srv.requests[0]?.authorization).toBe('Bearer T1');
+    expect(JSON.parse(srv.requests[0]?.body ?? '{}')).toEqual({
+      teacherIds: [TEACHER, OTHER],
+    });
+  });
+
+  it('un id que teachers no devuelve queda en null', async () => {
+    srv.replies.push({ body: JSON.stringify({ names: {} }) });
+    await expect(make().getDisplayNames([TEACHER])).resolves.toEqual({
+      [TEACHER]: null,
+    });
+  });
+
+  it('los ids se envían en minúsculas y sin repetirse', async () => {
+    srv.replies.push({
+      body: JSON.stringify({ names: { [TEACHER]: 'Laura' } }),
+    });
+    await make().getDisplayNames([TEACHER.toUpperCase(), TEACHER]);
+    expect(JSON.parse(srv.requests[0]?.body ?? '{}')).toEqual({
+      teacherIds: [TEACHER],
+    });
+  });
+
+  it('más de 100 ids se reparten en llamadas de 100 como máximo', async () => {
+    for (let i = 0; i < 3; i++)
+      srv.replies.push({ body: JSON.stringify({ names: {} }) });
+    const ids = Array.from(
+      { length: 250 },
+      (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+    );
+    await make().getDisplayNames(ids);
+    expect(
+      srv.requests.map(
+        (r) =>
+          (JSON.parse(r.body) as { teacherIds: string[] }).teacherIds.length,
+      ),
+    ).toEqual([100, 100, 50]);
+  });
+
+  it.each([500, 403, 404])('HTTP %i: 503', async (status) => {
+    srv.replies.push({ status, body: '{}' });
+    expect(await failure(make().getDisplayNames([TEACHER]))).toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+  });
+
+  it.each([
+    ['no es JSON', 'esto no es json'],
+    ['falta names', '{}'],
+    ['un nombre que no es texto', JSON.stringify({ names: { x: 7 } })],
+  ])('respuesta inválida (%s): 503', async (_caso, body) => {
+    srv.replies.push({ body });
+    expect(await failure(make().getDisplayNames([TEACHER]))).toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+  });
+});

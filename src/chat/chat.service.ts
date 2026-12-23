@@ -74,6 +74,7 @@ interface MessageRow {
 interface ConversationRow {
   conversation_id: string;
   other_user_id: string;
+  other_role: MemberRole;
   last_id: string;
   last_sender_id: string;
   last_body: string;
@@ -272,6 +273,7 @@ export class ChatService {
     const rows: ConversationRow[] = await this.ds.query(
       `SELECT c.id AS conversation_id,
               other.user_id AS other_user_id,
+              other.role AS other_role,
               lm.id::text AS last_id,
               lm.sender_id AS last_sender_id,
               left(lm.body, ${PREVIEW_LENGTH}) AS last_body,
@@ -295,7 +297,12 @@ export class ChatService {
       [me, q.before ?? null, q.limit + 1],
     );
     const page = rows.slice(0, q.limit);
-    const names = await this.namesFor(page.map((r) => r.other_user_id));
+    const names = await this.namesFor(
+      page.map((r) => r.other_user_id),
+      page
+        .filter((r) => r.other_role === 'teacher')
+        .map((r) => r.other_user_id),
+    );
     const items = page.map((r): ConversationSummary => ({
       id: r.conversation_id,
       otherUserId: r.other_user_id,
@@ -460,15 +467,48 @@ export class ChatService {
     return toMessage(row);
   }
 
-  /** Los nombres son un adorno: si users no responde, la lista sale igual, sin nombres. */
-  private async namesFor(ids: string[]): Promise<DisplayNames> {
+  /**
+   * Los nombres son un adorno: si users no responde, la lista sale igual, sin nombres. Los profesores
+   * (`teacherIds`) muestran su nombre PÚBLICO de teachers, el mismo del listado y de la reserva; si teachers falla o
+   * no tiene nombre, caen al de users. Nunca lanza por teachers. Las dos consultas van en paralelo.
+   */
+  private async namesFor(
+    ids: string[],
+    teacherIds: string[] = [],
+  ): Promise<DisplayNames> {
     if (ids.length === 0) return {};
+    const [fromUsers, fromTeachers] = await Promise.all([
+      this.userNames(ids),
+      teacherIds.length > 0
+        ? this.publicNames(teacherIds)
+        : Promise.resolve<DisplayNames>({}),
+    ]);
+    const out: DisplayNames = { ...fromUsers };
+    for (const id of teacherIds) {
+      const name = fromTeachers[id.toLowerCase()];
+      if (name) out[id] = name;
+    }
+    return out;
+  }
+
+  private async userNames(ids: string[]): Promise<DisplayNames> {
     try {
       return await this.users.getDisplayNames(ids);
     } catch (e) {
       if (!(e instanceof ServiceUnavailableException)) throw e;
       this.log.warn(
         'users no respondió: la lista de conversaciones sale sin nombres',
+      );
+      return {};
+    }
+  }
+
+  private async publicNames(teacherIds: string[]): Promise<DisplayNames> {
+    try {
+      return await this.teachers.getDisplayNames(teacherIds);
+    } catch (e) {
+      this.log.warn(
+        `teachers no respondió: los profesores salen con el nombre de users (${(e as Error).message})`,
       );
       return {};
     }

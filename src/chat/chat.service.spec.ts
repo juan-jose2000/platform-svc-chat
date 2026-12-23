@@ -192,6 +192,7 @@ describe('ChatService (base de datos real)', () => {
       const down: TeachersClient = {
         isAvailable: () =>
           Promise.reject(new ServiceUnavailableException('caído')),
+        getDisplayNames: () => Promise.resolve({}),
       };
       const e = await failure(
         makeService({ teachers: down }).start(asStudent(), TEACHER, 'Hola'),
@@ -205,6 +206,7 @@ describe('ChatService (base de datos real)', () => {
       const down: TeachersClient = {
         isAvailable: () =>
           Promise.reject(new ServiceUnavailableException('caído')),
+        getDisplayNames: () => Promise.resolve({}),
       };
       await expect(
         makeService({ teachers: down }).start(asStudent(), TEACHER, 'Otra'),
@@ -455,6 +457,80 @@ describe('ChatService (base de datos real)', () => {
       await svc.start(asStudent(), TEACHER, 'Hola');
       const e = await failure(svc.listConversations(STUDENT, { limit: 20 }));
       expect((e as Error).message).toBe('bug');
+    });
+
+    describe('nombre público del profesor (teachers)', () => {
+      const PUBLIC = { [TEACHER]: 'Laura Pérez' };
+      const teachersWith = (names = PUBLIC) =>
+        new FakeTeachersClient(new Set([TEACHER, TEACHER_2]), names);
+
+      it('el alumno ve al profesor con su nombre de teachers; sin nombre público, cae a users', async () => {
+        const svc = makeService({ teachers: teachersWith() });
+        await svc.start(asStudent(), TEACHER, 'a Ana');
+        await svc.start(asStudent(), TEACHER_2, 'a Wei');
+        const page = await svc.listConversations(STUDENT, { limit: 20 });
+        expect(
+          page.items.map((c) => [c.otherUserId, c.otherDisplayName]),
+        ).toEqual([
+          [TEACHER_2, 'Wei'],
+          [TEACHER, 'Laura Pérez'],
+        ]);
+      });
+
+      it('el profesor ve al alumno con su nombre de users: a teachers no se le pregunta por alumnos', async () => {
+        const asked: string[][] = [];
+        const spy: TeachersClient = {
+          isAvailable: () => Promise.resolve(true),
+          getDisplayNames: (ids) => {
+            asked.push(ids);
+            return Promise.resolve({ [STUDENT]: 'Nombre que no debe salir' });
+          },
+        };
+        await makeService().start(asStudent(), TEACHER, 'Hola');
+        const page = await makeService({ teachers: spy }).listConversations(
+          TEACHER,
+          { limit: 20 },
+        );
+        expect(page.items[0]?.otherDisplayName).toBe('Luis');
+        expect(asked).toEqual([]);
+      });
+
+      it.each([
+        ['no disponible', new ServiceUnavailableException('caído')],
+        ['cualquier otro error', new Error('bug')],
+      ])(
+        'si teachers falla (%s), nunca lanza: el profesor sale con el nombre de users',
+        async (_caso, error) => {
+          const failing: TeachersClient = {
+            isAvailable: () => Promise.resolve(true),
+            getDisplayNames: () => Promise.reject(error),
+          };
+          await makeService().start(asStudent(), TEACHER, 'Hola');
+          const page = await makeService({
+            teachers: failing,
+          }).listConversations(STUDENT, { limit: 20 });
+          expect(page.items[0]?.otherDisplayName).toBe('Ana');
+        },
+      );
+
+      it('teachers y users caídos: la lista sale igual, sin nombres', async () => {
+        const failing: TeachersClient = {
+          isAvailable: () => Promise.resolve(true),
+          getDisplayNames: () =>
+            Promise.reject(new ServiceUnavailableException('caído')),
+        };
+        const usersDown: UsersClient = {
+          getDisplayNames: () =>
+            Promise.reject(new ServiceUnavailableException('caído')),
+          getAgeStatus: () => Promise.resolve('adult'),
+        };
+        await makeService().start(asStudent(), TEACHER, 'Hola');
+        const page = await makeService({
+          teachers: failing,
+          users: usersDown,
+        }).listConversations(STUDENT, { limit: 20 });
+        expect(page.items[0]?.otherDisplayName).toBeNull();
+      });
     });
   });
 
