@@ -1,7 +1,10 @@
-import { HttpException } from '@nestjs/common';
+import { HttpException, ServiceUnavailableException } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { FakeLanguageClient } from '../users/language-client.js';
+import { FakeUsersClient } from '../users/users-client.js';
+import type { AgeStatus } from '../users/users-client.js';
+import { TranslationAgePolicy } from './age/translation-age-policy.js';
 import { createTestDataSource, resetDb } from '../testing/db.js';
 import { AssistantError } from './core/assistant-error.js';
 import { FakeTextAssistant } from './core/fake-text-assistant.js';
@@ -44,10 +47,31 @@ describe('TranslationService (base de datos real)', () => {
   const make = (
     profiles: ConstructorParameters<typeof FakeLanguageClient>[0],
     dailyLimit = 100,
+    age: { users?: FakeUsersClient; minorsEnabled?: boolean } = {},
   ) =>
-    new TranslationService(ds, new FakeLanguageClient(profiles), spy, {
-      dailyLimit,
-    });
+    new TranslationService(
+      ds,
+      new FakeLanguageClient(profiles),
+      spy,
+      { dailyLimit },
+      new TranslationAgePolicy(
+        age.users ?? new FakeUsersClient(),
+        age.minorsEnabled ?? false,
+      ),
+    );
+  const withAges = (ages: Record<string, AgeStatus>) => ({
+    users: new FakeUsersClient({}, ages),
+  });
+  const REJECTION = {
+    code: 'translation_unavailable_for_conversation',
+    message: 'La traducción no está disponible en esta conversación',
+  };
+  const requests = async () =>
+    (
+      (await ds.query(
+        'SELECT count(*)::int AS n FROM translation_requests',
+      )) as { n: number }[]
+    )[0]?.n;
   const PROFILES = {
     [STUDENT]: { nativeLanguage: 'es' },
     [TEACHER]: { nativeLanguage: 'en' },
@@ -321,5 +345,97 @@ describe('TranslationService (base de datos real)', () => {
     expect(
       (await svc.translate(TEACHER, convId, msgFromStudent)).targetLanguage,
     ).toBe('en');
+  });
+  describe('menores y edad desconocida (interruptor cerrado)', () => {
+    for (const status of ['minor', 'unknown'] as const) {
+      it(`quien pide es ${status}: 403 genérico, sin modelo ni cupo`, async () => {
+        const e = await failure(
+          make(PROFILES, 100, withAges({ [STUDENT]: status })).translate(
+            STUDENT,
+            convId,
+            msgFromTeacher,
+          ),
+        );
+        expect(e.getStatus()).toBe(403);
+        expect(e.getResponse()).toEqual(REJECTION);
+        expect(spy.calls).toHaveLength(0);
+        expect(await requests()).toBe(0);
+      });
+
+      it(`quien escribió es ${status}: el mismo 403 para el adulto que lee`, async () => {
+        const e = await failure(
+          make(PROFILES, 100, withAges({ [STUDENT]: status })).translate(
+            TEACHER,
+            convId,
+            msgFromStudent,
+          ),
+        );
+        expect(e.getStatus()).toBe(403);
+        expect(e.getResponse()).toEqual(REJECTION);
+        expect(spy.calls).toHaveLength(0);
+      });
+    }
+
+    it('una traducción ya guardada no se sirve si ahora no se puede usar', async () => {
+      await make(PROFILES).translate(TEACHER, convId, msgFromStudent);
+      const e = await failure(
+        make(PROFILES, 100, withAges({ [STUDENT]: 'minor' })).translate(
+          TEACHER,
+          convId,
+          msgFromStudent,
+        ),
+      );
+      expect(e.getStatus()).toBe(403);
+    });
+
+    it('users caído: 503 y no se gasta cupo', async () => {
+      const users = new FakeUsersClient();
+      users.getAgeStatus = () =>
+        Promise.reject(new ServiceUnavailableException('users no responde'));
+      const e = await failure(
+        make(PROFILES, 100, { users }).translate(
+          TEACHER,
+          convId,
+          msgFromStudent,
+        ),
+      );
+      expect(e.getStatus()).toBe(503);
+      expect(spy.calls).toHaveLength(0);
+      expect(await requests()).toBe(0);
+    });
+
+    it('quien no participa recibe 404 sin que se consulte ninguna edad', async () => {
+      const users = new FakeUsersClient();
+      let asked = 0;
+      users.getAgeStatus = () => {
+        asked += 1;
+        return Promise.resolve('adult');
+      };
+      const e = await failure(
+        make(PROFILES, 100, { users }).translate(
+          OUTSIDER,
+          convId,
+          msgFromStudent,
+        ),
+      );
+      expect(e.getStatus()).toBe(404);
+      expect(asked).toBe(0);
+    });
+
+    it('con CHAT_TRANSLATE_MINORS_ENABLED=true traduce sin consultar edades (modo de mentira)', async () => {
+      const users = new FakeUsersClient({}, { [STUDENT]: 'minor' });
+      let asked = 0;
+      const real = users.getAgeStatus.bind(users);
+      users.getAgeStatus = (id) => {
+        asked += 1;
+        return real(id);
+      };
+      const r = await make(PROFILES, 100, {
+        users,
+        minorsEnabled: true,
+      }).translate(TEACHER, convId, msgFromStudent);
+      expect(r.text).toBe('[fake:en] Hello teacher');
+      expect(asked).toBe(0);
+    });
   });
 });
