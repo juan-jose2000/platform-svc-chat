@@ -13,6 +13,7 @@ import {
 import { DEFAULT_CHINESE_SCRIPT } from '@org/platform-lib-contracts';
 import { DataSource } from 'typeorm';
 import { LanguageClient } from '../users/language-client.js';
+import { TranslationAgePolicy } from './age/translation-age-policy.js';
 import { AssistantError } from './core/assistant-error.js';
 import { isChineseLanguage, resolveChineseScript } from './core/chinese.js';
 import { TextAssistant, type TranslateResult } from './core/text-assistant.js';
@@ -58,6 +59,8 @@ export class TranslationService {
     @Inject(TextAssistant) private readonly assistant: TextAssistant,
     @Inject(TRANSLATION_SETTINGS)
     private readonly settings: TranslationSettings,
+    @Inject(TranslationAgePolicy)
+    private readonly agePolicy: TranslationAgePolicy,
   ) {}
 
   async translate(
@@ -67,6 +70,8 @@ export class TranslationService {
   ): Promise<TranslationView> {
     const me = userId.toLowerCase();
     const msg = await this.loadMessage(me, conversationId, messageId);
+    // La regla de edad va antes del perfil, de la caché y del cupo: un rechazo no gasta nada ni sirve lo guardado.
+    await this.agePolicy.assertAllowed([me, msg.sender_id]);
 
     const profile = await this.languages.getLanguageProfile(me);
     if (!profile.nativeLanguage) {
